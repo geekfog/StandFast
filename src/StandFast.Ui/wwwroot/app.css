@@ -678,14 +678,20 @@
     padding: 0.75rem;
 }
 
-/* A wash of the theme's warning color under text that keeps its own color, so a highlight reads in both light and dark mode. A task's due date takes it when
-   the task is due before more urgent ones. */
+/* A wash of a theme color under text that keeps its own color, so a highlight reads in both light and dark mode. Warning by default, and on a task's due date
+   when the task is due before more urgent ones; error on a past-due date. */
 .standfast-markdown mark,
-.standfast-task-date-conflict {
-    background-color: color-mix(in srgb, var(--mud-palette-warning) 35%, transparent);
+.standfast-task-date-conflict,
+.standfast-task-date-past-due {
+    --standfast-highlight-color: var(--mud-palette-warning);
+    background-color: color-mix(in srgb, var(--standfast-highlight-color) 35%, transparent);
     border-radius: 3px;
     color: inherit;
     padding: 0 0.15rem;
+}
+
+.standfast-task-date-past-due {
+    --standfast-highlight-color: var(--mud-palette-error);
 }
 
 .standfast-markdown code {
