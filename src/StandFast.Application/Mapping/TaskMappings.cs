@@ -80,6 +80,10 @@ public static class TaskMappings
         ];
     }
 
+    /// <summary>How many days an open task is past its due date as of <paramref name="today"/>, or zero when it is done, undated, or due today or later.</summary>
+    public static int DaysPastDue(this WorkTaskDto task, DateOnly today) =>
+        !task.IsDone && task.DueDate is { } due && due < today ? today.DayNumber - due.DayNumber : 0;
+
     /// <summary>
     /// Each open, dated task due before at least one more urgent open task, with how many, so working strictly by priority would reach it after its deadline
     /// is already behind the others'. These are the tasks whose place differs between priority order and due-date order. Undated tasks have no deadline to

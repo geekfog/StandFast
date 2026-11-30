@@ -4,6 +4,8 @@
 @inject IDialogService DialogService
 @using StandFast.Application.Mapping
 @using StandFast.Application.Validation
+@using StandFast.Domain.Abstractions
+@inject IClock Clock
 
 @* Shaped like a markdown editor, with the same toolbar and scrolling body, so it lines up with the update boxes beside it. *@
 <MudPaper Outlined="true" Class="standfast-markdown-editor standfast-task-list">
@@ -62,9 +64,9 @@
                     </PropertyColumn>
                     <PropertyColumn Property="row => row.Date" Title="@TaskLabels.DateColumn(showDone)" HeaderClass="@DateColumn">
                         <CellTemplate>
-                            @if (context.Item.DueAheadOfMoreUrgent > 0)
+                            @if (DateHighlight(context.Item) is { } highlight)
                             {
-                                <span class="standfast-task-date-conflict" title="@TaskLabels.DueAheadOfMoreUrgent(context.Item.DueAheadOfMoreUrgent)">@DateText(context.Item.Date)</span>
+                                <span class="@highlight.CssClass" title="@highlight.Hover">@DateText(context.Item.Date)</span>
                             }
                             else
                             {
@@ -99,6 +101,9 @@
     private const string NumberColumn = "standfast-task-col-number";
     private const string DateColumn = "standfast-task-col-date";
     private const string PersonColumn = "standfast-task-col-person";
+
+    private const string PastDueHighlight = "standfast-task-date-past-due";
+    private const string ConflictHighlight = "standfast-task-date-conflict";
 
     private TaskListDto? list;
     private IReadOnlyList<TaskStateDto> states = [];
@@ -144,13 +149,14 @@
         isLoading = true;
         (list, states, people) = (await TaskService.GetForOwnerAsync(Preferences.Email), await TaskStateService.GetAllAsync(), await PersonService.GetAllAsync());
         IReadOnlyDictionary<Guid, int> conflicts = list?.Tasks.DueAheadOfMoreUrgent() ?? new Dictionary<Guid, int>();
-        TaskRow[] rows = [.. list?.Tasks.Select(task => ToRow(task, conflicts.GetValueOrDefault(task.Id))) ?? []];
+        DateOnly today = Clock.Today(TimeZone);
+        TaskRow[] rows = [.. list?.Tasks.Select(task => ToRow(task, task.DaysPastDue(today), conflicts.GetValueOrDefault(task.Id))) ?? []];
         (openRows, doneRows) = ([.. rows.Where(row => !row.Task.IsDone)], [.. rows.Where(row => row.Task.IsDone)]);
         isLoading = false;
     }
 
     /// <summary>A done task is dated by its last update, which is when it was done; an open one by its due date.</summary>
-    private TaskRow ToRow(WorkTaskDto task, int dueAheadOfMoreUrgent) => new(
+    private TaskRow ToRow(WorkTaskDto task, int daysPastDue, int dueAheadOfMoreUrgent) => new(
         task,
         task.StateTitle ?? UiFormats.UnavailableSymbol,
         task.StateGroup is { } group ? TaskLabels.GroupName(group) : UiFormats.UnavailableSymbol,
@@ -159,7 +165,17 @@
         task.IsDone ? LocalDate(task.LastUpdatedUtc) : task.DueDate?.ToDateTime(TimeOnly.MinValue),
         people.FirstOrDefault(person => person.Id == task.RequestedByPersonId)?.DisplayName ?? TaskLabels.RequesterRemoved,
         LocalDate(task.CreatedUtc),
+        daysPastDue,
         dueAheadOfMoreUrgent);
+
+    /// <summary>Past due outranks due ahead of more urgent tasks for the color; the hover names every reason that applies.</summary>
+    private static (string CssClass, string Hover)? DateHighlight(TaskRow row) => (row.DaysPastDue, row.DueAheadOfMoreUrgent) switch
+    {
+        ( > 0, > 0) => (PastDueHighlight, $"{TaskLabels.PastDue(row.DaysPastDue)} {TaskLabels.DueAheadOfMoreUrgent(row.DueAheadOfMoreUrgent)}"),
+        ( > 0, _) => (PastDueHighlight, TaskLabels.PastDue(row.DaysPastDue)),
+        (_, > 0) => (ConflictHighlight, TaskLabels.DueAheadOfMoreUrgent(row.DueAheadOfMoreUrgent)),
+        _ => null,
+    };
 
     private DateTime LocalDate(DateTimeOffset moment) => TimeZoneInfo.ConvertTime(moment, TimeZone).Date;
 
@@ -190,7 +206,8 @@
     }
 
     /// <summary>One grid row: a task with each column's value worked out once, so every column sorts and filters on what it shows.</summary>
+    /// <param name="DaysPastDue">How many days an open task is past its due date, which highlights its date when above zero.</param>
     /// <param name="DueAheadOfMoreUrgent">How many more urgent open tasks are due after this one, which highlights its date when above zero.</param>
     private sealed record TaskRow(WorkTaskDto Task, string State, string Grouping, int Priority, string Title, DateTime? Date, string RequestedBy, DateTime Created,
-        int DueAheadOfMoreUrgent);
+        int DaysPastDue, int DueAheadOfMoreUrgent);
 }

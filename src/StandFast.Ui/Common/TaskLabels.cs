@@ -34,6 +34,9 @@ public static class TaskLabels
     /// <summary>Hover text on a highlighted due date: the task is due before more urgent tasks that working by priority would reach first.</summary>
     public static string DueAheadOfMoreUrgent(int count) => $"Due before {count} more urgent {(count == 1 ? "task" : "tasks")}, which priority order puts first.";
 
+    /// <summary>Hover text on a past-due date, which outranks <see cref="DueAheadOfMoreUrgent"/> for the highlight and leads the hover when both apply.</summary>
+    public static string PastDue(int days) => $"Past due by {days} {(days == 1 ? "day" : "days")}.";
+
     public static string PriorityHint => $"{Domain.Common.DomainLimits.TaskPriorityHighest} is the most urgent, {Domain.Common.DomainLimits.TaskPriorityLowest} the least.";
 
     public static string GroupName(TaskStateGroup group) => group switch

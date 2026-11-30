@@ -73,6 +73,18 @@ public sealed class TaskDeadlineConflictTests
         Assert.Equal([minorSoonest.Id, minorSoon.Id, urgent.Id, middling.Id, done.Id], ordered.Select(task => task.Id));
     }
 
+    [Theory]
+    [InlineData(-3, TaskStateGroup.Ready, 3)]
+    [InlineData(-1, TaskStateGroup.Ready, 1)]
+    [InlineData(0, TaskStateGroup.Ready, 0)]
+    [InlineData(2, TaskStateGroup.Ready, 0)]
+    [InlineData(-3, TaskStateGroup.Done, 0)]
+    public void DaysPastDue_CountsOnlyOpenTasksDueBeforeToday(int dueOffsetDays, TaskStateGroup group, int expected) =>
+        Assert.Equal(expected, Task(priority: 1, due: Today.AddDays(dueOffsetDays), group).DaysPastDue(Today));
+
+    [Fact]
+    public void UndatedTask_IsNeverPastDue() => Assert.Equal(0, Task(priority: 1, due: null).DaysPastDue(Today));
+
     private static WorkTaskDto Task(int priority, DateOnly? due, TaskStateGroup group = TaskStateGroup.Ready) =>
         new(Guid.NewGuid(), $"Priority {priority}", Guid.NewGuid(), group.ToString(), group, priority, due, Guid.NewGuid(), Created, Created);
 }
