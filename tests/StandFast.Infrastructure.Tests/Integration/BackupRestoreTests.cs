@@ -1,5 +1,6 @@
 using Azure.Data.Tables;
 using StandFast.Application.Backup;
+using StandFast.Domain.Common;
 using StandFast.Domain.Entities;
 using StandFast.Domain.Enums;
 using StandFast.Infrastructure.Storage;
@@ -61,6 +62,44 @@ public sealed class BackupRestoreTests : IClassFixture<AzuriteTableFixture>
 
         TableClient auditClient = await fixture.Tables.GetAsync(StorageNames.AuditLog);
         Assert.True((await auditClient.GetEntityIfExistsAsync<TableEntity>(nameof(BackupRestoreTests), AuditRowKey)).HasValue);
+    }
+
+    [AzuriteFact]
+    public async Task Restore_PutsBackMoreLargeImagesInOnePartitionThanOneTransactionCanCarry()
+    {
+        Guid ownerPersonId = Guid.CreateVersion7();
+        const int ImageCount = 8;
+        TaskImage[] images = [.. Enumerable.Range(0, ImageCount).Select(index => new TaskImage
+        {
+            OwnerPersonId = ownerPersonId,
+            ContentType = MarkdownImageFormat.ContentTypes[0],
+            Content = Enumerable.Repeat((byte)index, DomainLimits.MarkdownImageMaxBytes).ToArray(),
+            CreatedUtc = DateTimeOffset.UtcNow,
+        })];
+        foreach (TaskImage image in images)
+        {
+            await fixture.Tasks.UpsertImageAsync(image);
+        }
+
+        await fixture.Backups.ReplaceAsync(await fixture.Backups.ExportAsync());
+
+        Assert.Equal(ImageCount, (await fixture.Tasks.GetImagesAsync(ownerPersonId)).Count);
+        Assert.Equal(images[^1].Content, (await fixture.Tasks.GetImageAsync(ownerPersonId, images[^1].Id))!.Content);
+    }
+
+    [AzuriteFact]
+    public async Task Restore_PutsBackMoreFullSizePhotosThanOneTransactionCanCarry()
+    {
+        const int PhotoCount = 60;
+        Guid[] personIds = [.. Enumerable.Range(0, PhotoCount).Select(_ => Guid.CreateVersion7())];
+        foreach (Guid personId in personIds)
+        {
+            await fixture.People.UpsertPhotoAsync(new PersonPhoto { PersonId = personId, ContentType = PhotoFormat.ContentType, Content = new byte[DomainLimits.PhotoMaxBytes] });
+        }
+
+        await fixture.Backups.ReplaceAsync(await fixture.Backups.ExportAsync());
+
+        Assert.NotNull(await fixture.People.GetPhotoAsync(personIds[^1]));
     }
 
     [AzuriteFact]

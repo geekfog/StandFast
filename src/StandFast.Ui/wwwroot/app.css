@@ -694,6 +694,12 @@
     --standfast-highlight-color: var(--mud-palette-error);
 }
 
+/* Images in task notes fit the box they are shown in, however large they were saved. */
+.standfast-markdown img {
+    height: auto;
+    max-width: 100%;
+}
+
 .standfast-markdown code {
     background-color: var(--mud-palette-background-gray);
     border-radius: 3px;

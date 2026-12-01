@@ -48,6 +48,9 @@
                     <MudDatePicker @bind-Date="DueDate" Label="@TaskLabels.Due" DateFormat="@UiFormats.ShortDate" Clearable="true" Variant="Variant.Outlined" />
                 </MudItem>
             </MudGrid>
+            <div class="mb-3">
+                <MarkdownEditor Label="@TaskLabels.Notes" @bind-Value="Item.Notes" Lines="@NotesLines" Placeholder="@TaskLabels.NotesHint" EmptyText="No notes." SaveImage="SaveImageAsync" />
+            </div>
             @if (saveError is not null)
             {
                 <MudAlert Severity="Severity.Error" Dense="true">@saveError</MudAlert>
@@ -67,6 +70,7 @@
 @code {
     private const int TitleLines = 3;
     private const int TitleMaxLines = 12;
+    private const int NotesLines = 6;
 
     private MudForm form = default!;
     private bool isSaving;
@@ -110,6 +114,13 @@
     private string PersonName(Guid? personId) => People.FirstOrDefault(person => person.Id == personId)?.DisplayName ?? string.Empty;
 
     private void Cancel() => Dialog.Cancel();
+
+    /// <summary>Saved straight away to the user's list, ahead of the task, so the notes can show it while they are written.</summary>
+    private async Task<string> SaveImageAsync(ImageDto image)
+    {
+        TaskImageRefDto saved = await TaskService.SaveImageAsync(OwnerEmail, image);
+        return UiRoutes.TaskImage(saved.OwnerPersonId, saved.ImageId);
+    }
 
     private async Task SaveAsync()
     {

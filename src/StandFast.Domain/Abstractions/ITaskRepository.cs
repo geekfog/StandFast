@@ -23,4 +23,16 @@ public interface ITaskRepository
     Task UpsertAsync(WorkTask task, CancellationToken cancellationToken = default);
 
     Task DeleteAsync(Guid ownerPersonId, Guid taskId, CancellationToken cancellationToken = default);
+
+    /// <summary>Every image on every list, without its content.</summary>
+    Task<IReadOnlyList<TaskImage>> GetAllImagesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Every image on the owner's list, without its content.</summary>
+    Task<IReadOnlyList<TaskImage>> GetImagesAsync(Guid ownerPersonId, CancellationToken cancellationToken = default);
+
+    Task<TaskImage?> GetImageAsync(Guid ownerPersonId, Guid imageId, CancellationToken cancellationToken = default);
+
+    Task UpsertImageAsync(TaskImage image, CancellationToken cancellationToken = default);
+
+    Task DeleteImageAsync(Guid ownerPersonId, Guid imageId, CancellationToken cancellationToken = default);
 }

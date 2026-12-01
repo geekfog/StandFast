@@ -1,4 +1,5 @@
 using StandFast.Application.Dtos;
+using StandFast.Domain.Common;
 using StandFast.Domain.Entities;
 using StandFast.Domain.Enums;
 
@@ -22,7 +23,7 @@ public static class TaskMappings
         states.OrderBy(state => state.Group.DisplayRank()).ThenBy(state => state.Title, StringComparer.CurrentCultureIgnoreCase);
 
     public static WorkTaskDto ToDto(this WorkTask task, TaskState? state) => new(
-        task.Id, task.Title, task.StateId, state?.Title, state?.Group, task.Priority, task.DueDate, task.RequestedByPersonId, task.CreatedUtc, task.LastUpdatedUtc);
+        task.Id, task.Title, task.StateId, state?.Title, state?.Group, task.Priority, task.DueDate, task.RequestedByPersonId, task.CreatedUtc, task.LastUpdatedUtc, task.Notes);
 
     public static WorkTaskEditDto ToEditDto(this WorkTaskDto task) => new()
     {
@@ -32,6 +33,7 @@ public static class TaskMappings
         Priority = task.Priority,
         DueDate = task.DueDate,
         RequestedByPersonId = task.RequestedByPersonId,
+        Notes = task.Notes,
     };
 
     /// <summary>
@@ -51,7 +53,10 @@ public static class TaskMappings
         task.Priority = dto.Priority!.Value;
         task.DueDate = dto.DueDate;
         task.RequestedByPersonId = dto.RequestedByPersonId!.Value;
+        task.Notes = OptionalText.Normalize(dto.Notes);
     }
+
+    public static ImageDto ToDto(this TaskImage image) => new(image.ContentType, image.Content);
 
     /// <summary>
     /// Tasks in list order. Open tasks come first, led by those <see cref="DueAheadOfMoreUrgent"/> flags, soonest due first and then most urgent. The other

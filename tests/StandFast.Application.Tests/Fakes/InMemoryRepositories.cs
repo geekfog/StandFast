@@ -231,6 +231,7 @@ public sealed class InMemoryTaskRepository : ITaskRepository
 {
     private readonly Dictionary<Guid, TaskState> states = [];
     private readonly List<WorkTask> tasks = [];
+    private readonly List<TaskImage> images = [];
 
     public Task<IReadOnlyList<TaskState>> GetStatesAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<TaskState>>([.. states.Values]);
 
@@ -266,6 +267,32 @@ public sealed class InMemoryTaskRepository : ITaskRepository
     public Task DeleteAsync(Guid ownerPersonId, Guid taskId, CancellationToken cancellationToken = default)
     {
         tasks.RemoveAll(task => task.OwnerPersonId == ownerPersonId && task.Id == taskId);
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<TaskImage>> GetAllImagesAsync(CancellationToken cancellationToken = default) => ListImages(_ => true);
+
+    public Task<IReadOnlyList<TaskImage>> GetImagesAsync(Guid ownerPersonId, CancellationToken cancellationToken = default) =>
+        ListImages(image => image.OwnerPersonId == ownerPersonId);
+
+    /// <summary>Without content, as storage lists them.</summary>
+    private Task<IReadOnlyList<TaskImage>> ListImages(Func<TaskImage, bool> include) =>
+        Task.FromResult<IReadOnlyList<TaskImage>>([.. images.Where(include)
+            .Select(image => new TaskImage { Id = image.Id, OwnerPersonId = image.OwnerPersonId, ContentType = image.ContentType, CreatedUtc = image.CreatedUtc })]);
+
+    public Task<TaskImage?> GetImageAsync(Guid ownerPersonId, Guid imageId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(images.FirstOrDefault(image => image.OwnerPersonId == ownerPersonId && image.Id == imageId));
+
+    public Task UpsertImageAsync(TaskImage image, CancellationToken cancellationToken = default)
+    {
+        images.RemoveAll(other => other.OwnerPersonId == image.OwnerPersonId && other.Id == image.Id);
+        images.Add(image);
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteImageAsync(Guid ownerPersonId, Guid imageId, CancellationToken cancellationToken = default)
+    {
+        images.RemoveAll(image => image.OwnerPersonId == ownerPersonId && image.Id == imageId);
         return Task.CompletedTask;
     }
 }

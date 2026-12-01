@@ -25,6 +25,8 @@ public sealed class WorkTaskTableEntity : ITableEntity
 
     public Guid RequestedByPersonId { get; set; }
 
+    public string? Notes { get; set; }
+
     public DateTimeOffset CreatedUtc { get; set; }
 
     public DateTimeOffset? ModifiedUtc { get; set; }

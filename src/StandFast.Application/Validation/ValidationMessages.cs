@@ -11,6 +11,14 @@ public static class ValidationMessages
 
     public const string PhotoTooLarge = "This photo is too large to save. Try a smaller or simpler image.";
 
+    public const string ImageUnreadable = "That file could not be read as an image.";
+
+    public const string ImageNotCopied = "An image could not be copied from where it came from, so it was left out. Save it, then add it with the image button.";
+
+    public const string TaskNotesOutsideImage = "The notes show an image from outside StandFast, which can stop showing at any time. Remove it, then add the image again with the image button.";
+
+    public const string ImageTooLarge = "This image is too large to save, even shrunk. Try a smaller or simpler image.";
+
     public const string SupervisorNotFound = "That supervisor is no longer in People. Select another.";
 
     /// <summary>Names the people in a supervisor loop in reporting order, the first repeated at the end, so the reader can see which link to break.</summary>

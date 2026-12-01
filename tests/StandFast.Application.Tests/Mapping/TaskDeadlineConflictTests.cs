@@ -86,5 +86,5 @@ public sealed class TaskDeadlineConflictTests
     public void UndatedTask_IsNeverPastDue() => Assert.Equal(0, Task(priority: 1, due: null).DaysPastDue(Today));
 
     private static WorkTaskDto Task(int priority, DateOnly? due, TaskStateGroup group = TaskStateGroup.Ready) =>
-        new(Guid.NewGuid(), $"Priority {priority}", Guid.NewGuid(), group.ToString(), group, priority, due, Guid.NewGuid(), Created, Created);
+        new(Guid.NewGuid(), $"Priority {priority}", Guid.NewGuid(), group.ToString(), group, priority, due, Guid.NewGuid(), Created, Created, Notes: null);
 }

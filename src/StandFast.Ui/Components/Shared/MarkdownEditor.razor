@@ -1,4 +1,6 @@
+@using StandFast.Application.Validation
 @inject IJSRuntime JS
+@inject ISnackbar Snackbar
 @implements IAsyncDisposable
 
 <MudPaper Outlined="true" Class="standfast-markdown-editor">
@@ -6,7 +8,7 @@
         <MudText Typo="Typo.subtitle2" Class="mr-2">@Label</MudText>
         @if (!ReadOnly)
         {
-            @foreach (MarkdownCommand command in MarkdownCommands.All)
+            @foreach (MarkdownCommand command in ToolbarCommands)
             {
                 <MudTooltip Text="@command.Tooltip">
                     <MudIconButton Icon="@command.Icon" Size="Size.Small" OnClick="@(() => ApplyAsync(command))" aria-label="@command.Tooltip" />
@@ -71,12 +73,18 @@
     private const string VisualCreateFunction = "create";
     private const string VisualSetMarkdownFunction = "setMarkdown";
     private const string VisualApplyFunction = "apply";
+    private const string VisualInsertImageFunction = "insertImage";
     private const string VisualDestroyFunction = "destroy";
+
+    /// <summary>Shrinks and sends images, loaded on first use like the formatted editor, which imports it as well.</summary>
+    private const string ImagesModulePath = "./js/markdown-images.js";
+    private const string ImagesPickFunction = "pick";
 
     private readonly string editorId = $"markdown-{Guid.NewGuid():N}";
     private readonly string visualEditorId = $"markdown-visual-{Guid.NewGuid():N}";
     private DotNetObjectReference<MarkdownEditor>? selfReference;
     private IJSObjectReference? visualModule;
+    private IJSObjectReference? imagesModule;
     private bool showSource;
     private bool isVisualEditorOpen;
 
@@ -120,6 +128,13 @@
     [Parameter]
     public EventCallback<bool> ShowSourceChanged { get; set; }
 
+    /// <summary>
+    /// Saves a picked, pasted, or dropped image and returns the address it is served from. Images are turned off while this is unset: the toolbar has no image
+    /// button, and pasted or dropped images are ignored.
+    /// </summary>
+    [Parameter]
+    public Func<ImageDto, Task<string>>? SaveImage { get; set; }
+
     /// <summary>False when the parent offers its own source toggle for this box.</summary>
     [Parameter]
     public bool ShowSourceToggle { get; set; } = true;
@@ -129,6 +144,25 @@
     private bool IsVisualEditorShown => !ReadOnly && !IsShowingSource;
 
     private bool HasToolbarButtons => !ReadOnly || ExpandedChanged.HasDelegate;
+
+    private bool AllowsImages => SaveImage is not null;
+
+    private IEnumerable<MarkdownCommand> ToolbarCommands => MarkdownCommands.All.Where(command => AllowsImages || !command.IsImageCommand);
+
+    /// <summary>The limits markdown-images.js shrinks an image to, and the method it hands the result to. Null while images are turned off.</summary>
+    private object? ImageOptions => AllowsImages
+        ? new
+        {
+            DomainLimits.MarkdownImageMaxBytes,
+            DomainLimits.MarkdownImageMaxDimension,
+            MarkdownImageFormat.ContentTypes,
+            MarkdownImageFormat.ShrunkContentType,
+            MarkdownImageFormat.ShrunkFallbackContentType,
+            AltText = MarkdownCommands.Image.Placeholder,
+            UploadMethodName = nameof(UploadImageAsync),
+            NotCopiedMethodName = nameof(ReportImageNotCopied),
+        }
+        : null;
 
     private string ExpandTooltip => Expanded ? "Close expanded view" : "Expand";
 
@@ -166,7 +200,7 @@
             visualModule ??= await JS.InvokeAsync<IJSObjectReference>("import", VisualModulePath);
             isVisualEditorOpen = true;
             visualEditorValue = Value;
-            var options = new { PlaceholderText = Placeholder, MaxLength = DomainLimits.MarkdownMaxLength, MarkdownCommands.ItalicMarker };
+            var options = new { PlaceholderText = Placeholder, MaxLength = DomainLimits.MarkdownMaxLength, MarkdownCommands.ItalicMarker, Images = ImageOptions };
             await visualModule.InvokeVoidAsync(VisualCreateFunction, visualEditorId, Value, options, selfReference, nameof(OnVisualEditedAsync));
         }
         else if (!IsVisualEditorShown && isVisualEditorOpen)
@@ -193,8 +227,70 @@
         return ValueChanged.InvokeAsync(value);
     }
 
+    /// <summary>
+    /// Called by markdown-images.js with an image it has shrunk to fit, or with nothing when the file could not be read as an image. Returns the saved
+    /// image's address, or null when it was not saved, after telling the user why.
+    /// </summary>
+    [JSInvokable]
+    public async Task<string?> UploadImageAsync(IJSStreamReference? content, string? contentType)
+    {
+        if (content is null || contentType is null || SaveImage is null)
+        {
+            Snackbar.Add(ValidationMessages.ImageUnreadable, Severity.Warning);
+            return null;
+        }
+
+        try
+        {
+            await using (content)
+            {
+                await using Stream stream = await content.OpenReadStreamAsync(DomainLimits.MarkdownImageMaxBytes);
+                using MemoryStream buffer = new();
+                await stream.CopyToAsync(buffer);
+                return await SaveImage(new ImageDto(contentType, buffer.ToArray()));
+            }
+        }
+        catch (FluentValidation.ValidationException exception)
+        {
+            Snackbar.Add(exception.Describe(), Severity.Warning);
+            return null;
+        }
+    }
+
+    /// <summary>Called by the formatted editor when an image pasted from elsewhere could not be read, as most sites and other pages' memory refuse, so it was left out.</summary>
+    [JSInvokable]
+    public void ReportImageNotCopied() => Snackbar.Add(ValidationMessages.ImageNotCopied, Severity.Warning);
+
+    /// <summary>Lets the user pick an image, then links it in place of the selection. Picking has no time limit, since the user may browse for a while.</summary>
+    private async Task InsertImageAsync(MarkdownCommand command)
+    {
+        imagesModule ??= await JS.InvokeAsync<IJSObjectReference>("import", ImagesModulePath);
+        string? url = await imagesModule.InvokeAsync<string?>(ImagesPickFunction, CancellationToken.None, [ImageOptions, selfReference]);
+        if (url is null)
+        {
+            return;
+        }
+
+        if (isVisualEditorOpen)
+        {
+            await visualModule!.InvokeVoidAsync(VisualInsertImageFunction, visualEditorId, url, command.Placeholder);
+            return;
+        }
+
+        if (await JS.InvokeAsync<string?>(WrapSelectionFunction, editorId, command.Before, MarkdownCommands.ImageAfter(url), command.Placeholder) is { } updated)
+        {
+            await ValueChanged.InvokeAsync(updated);
+        }
+    }
+
     private async Task ApplyAsync(MarkdownCommand command)
     {
+        if (command.IsImageCommand)
+        {
+            await InsertImageAsync(command);
+            return;
+        }
+
         if (isVisualEditorOpen)
         {
             await visualModule!.InvokeVoidAsync(VisualApplyFunction, visualEditorId, command.VisualAction.ToString(), command.LinePrefix, command.Placeholder);
@@ -227,6 +323,11 @@
                 }
 
                 await visualModule.DisposeAsync();
+            }
+
+            if (imagesModule is not null)
+            {
+                await imagesModule.DisposeAsync();
             }
         }
         catch (JSDisconnectedException)

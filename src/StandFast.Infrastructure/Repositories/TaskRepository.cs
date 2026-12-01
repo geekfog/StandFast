@@ -70,6 +70,45 @@ public sealed class TaskRepository(ITableClientProvider tables) : ITaskRepositor
         await client.DeleteEntityAsync(StorageKeys.PersonChildPartitionKey(ownerPersonId), StorageKeys.TaskRowKey(taskId), ETag.All, cancellationToken);
     }
 
+    public Task<IReadOnlyList<TaskImage>> GetAllImagesAsync(CancellationToken cancellationToken = default) => QueryImagesAsync(filter: null, cancellationToken);
+
+    public Task<IReadOnlyList<TaskImage>> GetImagesAsync(Guid ownerPersonId, CancellationToken cancellationToken = default) =>
+        QueryImagesAsync(TableClient.CreateQueryFilter($"PartitionKey eq {StorageKeys.PersonChildPartitionKey(ownerPersonId)}"), cancellationToken);
+
+    public async Task<TaskImage?> GetImageAsync(Guid ownerPersonId, Guid imageId, CancellationToken cancellationToken = default)
+    {
+        TableClient client = await tables.GetAsync(StorageNames.TaskImages, cancellationToken);
+        NullableResponse<TableEntity> response =
+            await client.GetEntityIfExistsAsync<TableEntity>(StorageKeys.PersonChildPartitionKey(ownerPersonId), StorageKeys.TaskImageRowKey(imageId), cancellationToken: cancellationToken);
+        return response.HasValue ? response.Value!.ToTaskImage() : null;
+    }
+
+    public async Task UpsertImageAsync(TaskImage image, CancellationToken cancellationToken = default)
+    {
+        TableClient client = await tables.GetAsync(StorageNames.TaskImages, cancellationToken);
+        await client.UpsertEntityAsync(image.ToTableEntity(), TableUpdateMode.Replace, cancellationToken);
+    }
+
+    public async Task DeleteImageAsync(Guid ownerPersonId, Guid imageId, CancellationToken cancellationToken = default)
+    {
+        TableClient client = await tables.GetAsync(StorageNames.TaskImages, cancellationToken);
+        await client.DeleteEntityAsync(StorageKeys.PersonChildPartitionKey(ownerPersonId), StorageKeys.TaskImageRowKey(imageId), ETag.All, cancellationToken);
+    }
+
+    /// <summary>Reads only <see cref="TaskImageColumns.Listed"/>, so the content stays in storage.</summary>
+    private async Task<IReadOnlyList<TaskImage>> QueryImagesAsync(string? filter, CancellationToken cancellationToken)
+    {
+        TableClient client = await tables.GetAsync(StorageNames.TaskImages, cancellationToken);
+        List<TaskImage> images = [];
+
+        await foreach (TableEntity entity in client.QueryAsync<TableEntity>(filter, select: TaskImageColumns.Listed, cancellationToken: cancellationToken))
+        {
+            images.Add(entity.ToTaskImage());
+        }
+
+        return images;
+    }
+
     private async Task<IReadOnlyList<WorkTask>> QueryTasksAsync(string filter, int? maxCount = null, CancellationToken cancellationToken = default)
     {
         TableClient client = await tables.GetAsync(StorageNames.Tasks, cancellationToken);

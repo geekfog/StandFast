@@ -1,3 +1,4 @@
+using StandFast.Domain.Common;
 using StandFast.Domain.Entities;
 using StandFast.Domain.Enums;
 
@@ -42,7 +43,37 @@ public sealed class TaskRepositoryTests : IClassFixture<AzuriteTableFixture>
         Assert.False(await fixture.Tasks.IsStateInUseAsync(stateId));
     }
 
-    private async Task<WorkTask> AddTaskAsync(Guid ownerPersonId, Guid stateId, DateOnly? dueDate)
+    [AzuriteFact]
+    public async Task Notes_RoundTrip()
+    {
+        WorkTask task = await AddTaskAsync(Guid.CreateVersion7(), Guid.CreateVersion7(), dueDate: null, notes: "**Call** first.");
+
+        Assert.Equal(task.Notes, (await fixture.Tasks.GetAsync(task.OwnerPersonId, task.Id))!.Notes);
+    }
+
+    [AzuriteFact]
+    public async Task AnImageOfTheLargestSize_RoundTripsWhole_AndIsListedWithoutItsContent()
+    {
+        byte[] content = [.. Enumerable.Range(0, DomainLimits.MarkdownImageMaxBytes).Select(index => (byte)index)];
+        TaskImage image = new() { OwnerPersonId = Guid.CreateVersion7(), ContentType = MarkdownImageFormat.ContentTypes[0], Content = content, CreatedUtc = DateTimeOffset.UtcNow };
+
+        await fixture.Tasks.UpsertImageAsync(image);
+
+        TaskImage stored = (await fixture.Tasks.GetImageAsync(image.OwnerPersonId, image.Id))!;
+        Assert.Equal(content, stored.Content);
+        Assert.Equal(image.ContentType, stored.ContentType);
+        TaskImage listed = Assert.Single(await fixture.Tasks.GetImagesAsync(image.OwnerPersonId));
+        Assert.Equal((image.Id, image.CreatedUtc), (listed.Id, listed.CreatedUtc));
+        Assert.Empty(listed.Content);
+        TaskImage listedAcrossLists = Assert.Single(await fixture.Tasks.GetAllImagesAsync(), other => other.Id == image.Id);
+        Assert.Equal(image.OwnerPersonId, listedAcrossLists.OwnerPersonId);
+        Assert.Empty(listedAcrossLists.Content);
+
+        await fixture.Tasks.DeleteImageAsync(image.OwnerPersonId, image.Id);
+        Assert.Null(await fixture.Tasks.GetImageAsync(image.OwnerPersonId, image.Id));
+    }
+
+    private async Task<WorkTask> AddTaskAsync(Guid ownerPersonId, Guid stateId, DateOnly? dueDate, string? notes = null)
     {
         WorkTask task = new()
         {
@@ -52,6 +83,7 @@ public sealed class TaskRepositoryTests : IClassFixture<AzuriteTableFixture>
             Priority = 3,
             DueDate = dueDate,
             RequestedByPersonId = Guid.CreateVersion7(),
+            Notes = notes,
             CreatedUtc = DateTimeOffset.UtcNow,
         };
 

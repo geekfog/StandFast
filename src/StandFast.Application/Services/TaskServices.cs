@@ -37,6 +37,18 @@ public interface ITaskService
     Task<IReadOnlyList<Guid>> SaveAsync(string? ownerEmail, WorkTaskEditDto task, CancellationToken cancellationToken = default);
 
     Task DeleteAsync(string? ownerEmail, Guid taskId, CancellationToken cancellationToken = default);
+
+    /// <summary>Saves an image for task notes to the list of whoever in People has the address. Refused when nobody has the address, or the image is not one that can be stored.</summary>
+    Task<TaskImageRefDto> SaveImageAsync(string? ownerEmail, ImageDto image, CancellationToken cancellationToken = default);
+
+    /// <summary>An image on a person's list, or null when there is none with the id.</summary>
+    Task<ImageDto?> GetImageAsync(Guid ownerPersonId, Guid imageId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Removes, across every list, images no task's notes show that are older than <see cref="TaskService.UnlinkedImageRetention"/>. Saving or deleting a task
+    /// does this for its own list; this catches lists nobody changes again, and images on the list of a person since removed. Returns how many were removed.
+    /// </summary>
+    Task<int> RemoveUnlinkedImagesAsync(CancellationToken cancellationToken = default);
 }
 
 public sealed class TaskStateService(ITaskRepository tasks, IClock clock, IValidator<TaskStateEditDto> validator, IAuditLog audit) : ITaskStateService
@@ -86,9 +98,13 @@ public sealed class TaskStateService(ITaskRepository tasks, IClock clock, IValid
     private static string Describe(TaskState state) => $"{state.Title} ({state.Group})";
 }
 
-public sealed class TaskService(ITaskRepository tasks, IPersonRepository people, IClock clock, IValidator<WorkTaskEditDto> validator, IAuditLog audit) : ITaskService
+public sealed class TaskService(ITaskRepository tasks, IPersonRepository people, IClock clock, IValidator<WorkTaskEditDto> validator, IValidator<ImageDto> imageValidator, IAuditLog audit)
+    : ITaskService
 {
     private const string AuditTargetType = nameof(WorkTask);
+
+    /// <summary>How long an image no task links to is kept, so one uploaded into notes that are still being written is not removed before they are saved.</summary>
+    public static readonly TimeSpan UnlinkedImageRetention = TimeSpan.FromDays(1);
 
     public async Task<TaskListDto?> GetForOwnerAsync(string? ownerEmail, CancellationToken cancellationToken = default)
     {
@@ -130,6 +146,7 @@ public sealed class TaskService(ITaskRepository tasks, IPersonRepository people,
 
             await tasks.UpsertAsync(existing, cancellationToken);
             audit.Record(AuditEvents.TaskUpdated, AuditTargetType, existing.Id.ToString(), Describe(existing, owner));
+            await RemoveUnlinkedImagesAsync(owner.Id, cancellationToken);
 
             return [existing.Id];
         }
@@ -146,6 +163,7 @@ public sealed class TaskService(ITaskRepository tasks, IPersonRepository people,
             added.Add(entity.Id);
         }
 
+        await RemoveUnlinkedImagesAsync(owner.Id, cancellationToken);
         return added;
     }
 
@@ -158,6 +176,59 @@ public sealed class TaskService(ITaskRepository tasks, IPersonRepository people,
 
         await tasks.DeleteAsync(owner.Id, taskId, cancellationToken);
         audit.Record(AuditEvents.TaskDeleted, AuditTargetType, taskId.ToString(), Describe(existing, owner));
+        await RemoveUnlinkedImagesAsync(owner.Id, cancellationToken);
+    }
+
+    public async Task<TaskImageRefDto> SaveImageAsync(string? ownerEmail, ImageDto image, CancellationToken cancellationToken = default)
+    {
+        await imageValidator.ValidateAndThrowAsync(image, cancellationToken);
+
+        Person owner = PersonMatch.ByEmail(await people.GetAllAsync(cancellationToken), ownerEmail)
+            ?? throw ValidationMessages.Failure(nameof(ImageDto.Content), ValidationMessages.TaskOwnerNotFound);
+
+        TaskImage entity = new() { OwnerPersonId = owner.Id, ContentType = image.ContentType, Content = image.Content, CreatedUtc = clock.UtcNow };
+        await tasks.UpsertImageAsync(entity, cancellationToken);
+
+        return new TaskImageRefDto(owner.Id, entity.Id);
+    }
+
+    public async Task<ImageDto?> GetImageAsync(Guid ownerPersonId, Guid imageId, CancellationToken cancellationToken = default) =>
+        (await tasks.GetImageAsync(ownerPersonId, imageId, cancellationToken))?.ToDto();
+
+    public async Task<int> RemoveUnlinkedImagesAsync(CancellationToken cancellationToken = default)
+    {
+        int removed = 0;
+
+        foreach (IGrouping<Guid, TaskImage> list in (await tasks.GetAllImagesAsync(cancellationToken)).GroupBy(image => image.OwnerPersonId))
+        {
+            removed += await RemoveUnlinkedAsync(list.Key, [.. list], cancellationToken);
+        }
+
+        return removed;
+    }
+
+    private async Task RemoveUnlinkedImagesAsync(Guid ownerPersonId, CancellationToken cancellationToken) =>
+        await RemoveUnlinkedAsync(ownerPersonId, await tasks.GetImagesAsync(ownerPersonId, cancellationToken), cancellationToken);
+
+    /// <summary>Removes those of the owner's images that no task's notes on the list show any more, once they are older than <see cref="UnlinkedImageRetention"/>.</summary>
+    private async Task<int> RemoveUnlinkedAsync(Guid ownerPersonId, IReadOnlyList<TaskImage> images, CancellationToken cancellationToken)
+    {
+        DateTimeOffset keepFrom = clock.UtcNow - UnlinkedImageRetention;
+        TaskImage[] candidates = [.. images.Where(image => image.CreatedUtc < keepFrom)];
+        if (candidates.Length == 0)
+        {
+            return 0;
+        }
+
+        IReadOnlyList<WorkTask> list = await tasks.GetForOwnerAsync(ownerPersonId, cancellationToken);
+        TaskImage[] unlinked = [.. candidates.Where(image => !list.Any(task => image.IsReferencedBy(task.Notes)))];
+
+        foreach (TaskImage image in unlinked)
+        {
+            await tasks.DeleteImageAsync(ownerPersonId, image.Id, cancellationToken);
+        }
+
+        return unlinked.Length;
     }
 
     private static string Describe(WorkTask task, Person owner) => $"{owner.DisplayName}: {task.Title}";

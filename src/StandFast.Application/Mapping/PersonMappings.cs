@@ -50,7 +50,7 @@ public static class PersonMappings
         person.IsActive = dto.IsActive;
     }
 
-    public static PersonPhotoDto ToDto(this PersonPhoto photo) => new(photo.ContentType, photo.Content);
+    public static ImageDto ToDto(this PersonPhoto photo) => new(photo.ContentType, photo.Content);
 
-    public static PersonPhoto ToEntity(this PersonPhotoDto photo, Guid personId) => new() { PersonId = personId, ContentType = photo.ContentType, Content = photo.Content };
+    public static PersonPhoto ToEntity(this ImageDto photo, Guid personId) => new() { PersonId = personId, ContentType = photo.ContentType, Content = photo.Content };
 }

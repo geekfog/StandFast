@@ -19,6 +19,9 @@ public sealed class WorkTask
 
     public Guid RequestedByPersonId { get; set; }
 
+    /// <summary>Markdown, which can show images from the owner's <see cref="TaskImage"/> list.</summary>
+    public string? Notes { get; set; }
+
     public DateTimeOffset CreatedUtc { get; set; }
 
     public DateTimeOffset? ModifiedUtc { get; set; }
