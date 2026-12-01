@@ -9,6 +9,9 @@ namespace StandFast.Ui.Services;
 public interface IMarkdownRenderer
 {
     MarkupString ToHtml(string? markdown);
+
+    /// <summary>The text alone, on one line, for a preview too narrow for formatting. An image shows as its description.</summary>
+    string ToPlainText(string? markdown);
 }
 
 public sealed partial class MarkdownRenderer : IMarkdownRenderer
@@ -32,6 +35,12 @@ public sealed partial class MarkdownRenderer : IMarkdownRenderer
 
     public MarkupString ToHtml(string? markdown) =>
         string.IsNullOrWhiteSpace(markdown) ? new MarkupString(string.Empty) : new MarkupString(Markdown.ToHtml(PreserveBlankLines(markdown), Pipeline));
+
+    public string ToPlainText(string? markdown) =>
+        string.IsNullOrWhiteSpace(markdown) ? string.Empty : Whitespace().Replace(Markdown.ToPlainText(markdown, Pipeline), " ").Trim();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Whitespace();
 
     /// <summary>
     /// Turns every blank line between content into its own spacer paragraph, so the preview shows the same vertical spacing as the editor.

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Azure;
+using Azure.Data.Tables;
 using StandFast.Domain.Common;
 using StandFast.Domain.Entities;
 using StandFast.Domain.Enums;
@@ -313,6 +314,7 @@ public static class TableEntityMappings
         Priority = entity.Priority,
         DueDate = entity.DueDate is null ? null : MeetingCalendar.FromDateKey(entity.DueDate),
         RequestedByPersonId = entity.RequestedByPersonId,
+        Notes = entity.Notes,
         CreatedUtc = entity.CreatedUtc,
         ModifiedUtc = entity.ModifiedUtc,
         ETag = entity.ETag.ToString(),
@@ -327,10 +329,41 @@ public static class TableEntityMappings
         Priority = task.Priority,
         DueDate = task.DueDate is { } dueDate ? MeetingCalendar.ToDateKey(dueDate) : null,
         RequestedByPersonId = task.RequestedByPersonId,
+        Notes = task.Notes,
         CreatedUtc = task.CreatedUtc,
         ModifiedUtc = task.ModifiedUtc,
         ETag = ToETag(task.ETag),
     };
+
+    /// <summary>Joins the content parts in order, stopping at the first one missing, so an image listed without its content comes back with none.</summary>
+    public static TaskImage ToTaskImage(this TableEntity entity) => new()
+    {
+        Id = Guid.Parse(entity.RowKey),
+        OwnerPersonId = Guid.Parse(entity.PartitionKey),
+        ContentType = entity.GetString(TaskImageColumns.ContentType) ?? string.Empty,
+        CreatedUtc = entity.GetDateTimeOffset(TaskImageColumns.CreatedUtc) ?? default,
+        Content = [.. Enumerable.Range(0, DomainLimits.MarkdownImageMaxParts)
+            .Select(index => entity.GetBinary(TaskImageColumns.ContentPart(index)))
+            .TakeWhile(part => part is not null)
+            .SelectMany(part => part!)],
+    };
+
+    public static TableEntity ToTableEntity(this TaskImage image)
+    {
+        TableEntity entity = new(StorageKeys.PersonChildPartitionKey(image.OwnerPersonId), StorageKeys.TaskImageRowKey(image.Id))
+        {
+            [TaskImageColumns.ContentType] = image.ContentType,
+            [TaskImageColumns.CreatedUtc] = image.CreatedUtc,
+        };
+
+        byte[][] parts = image.Content.Chunk(DomainLimits.StorageBinaryPropertyMaxBytes).ToArray();
+        for (int index = 0; index < parts.Length; index++)
+        {
+            entity[TaskImageColumns.ContentPart(index)] = parts[index];
+        }
+
+        return entity;
+    }
 
     public static OrganizationSettings ToDomain(this OrganizationSettingsTableEntity entity) => new()
     {

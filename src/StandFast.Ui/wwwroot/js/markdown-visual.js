@@ -1,5 +1,6 @@
 // Formatted (visual) markdown editing on Milkdown. Blazor owns the text: the editor reports every change it makes, and Blazor pushes back only text it changed itself.
 import * as Milkdown from '../lib/milkdown/milkdown.js';
+import * as Images from './markdown-images.js';
 
 const editors = new Map();
 
@@ -84,10 +85,155 @@ const configure = (entry, italicMarker) => (ctx) => {
         }
     }));
     ctx.update(Milkdown.editorViewOptionsCtx, (options) => ({ ...options, attributes: { class: 'standfast-markdown' } }));
-    // Pasted or dropped images would only ever link to this browser's memory, so they are ignored.
-    ctx.update(Milkdown.uploadConfig.key, (options) => ({ ...options, enableHtmlFileUploader: false, uploader: async () => [] }));
-    ctx.update(Milkdown.prosePluginsCtx, (plugins) => [...plugins, changePlugin(entry), emptyLineDeletePlugin()]);
+    // Pasted or dropped images are saved through Blazor where the box allows images. Elsewhere they would only ever link to this browser's memory, so they are ignored.
+    ctx.update(Milkdown.uploadConfig.key, (options) => ({ ...options, enableHtmlFileUploader: false, uploader: entry.images ? uploadImages(entry) : async () => [] }));
+    ctx.update(Milkdown.prosePluginsCtx, (plugins) => [...plugins, changePlugin(entry), emptyLineDeletePlugin(), pastedImagePlugin(entry)]);
 };
+
+const imageNode = (schema, src, alt) => schema.nodes.image.create({ src, alt });
+
+// Saves each image among the files, in order, and returns the image nodes to insert. One that fails is left out; Blazor has already said why.
+const uploadImages = (entry) => async (files, schema) => {
+    const nodes = [];
+    for (const file of Array.from(files).filter(Images.isImage)) {
+        const src = await Images.upload(file, entry.images, entry.dotNetReference).catch(() => null);
+        if (src) {
+            nodes.push(imageNode(schema, src, entry.images.altText));
+        }
+    }
+    return nodes;
+};
+
+const imageType = 'image';
+
+// An image already served by the app, such as one copied from other notes. Its address is kept without the host, so it works in every environment.
+const isAppImage = (src) => {
+    try {
+        return new URL(src, location.href).origin === location.origin;
+    } catch {
+        return false;
+    }
+};
+
+const appAddress = (src) => {
+    const url = new URL(src, location.href);
+    return `${url.pathname}${url.search}`;
+};
+
+// Copied web content holding nothing but images, which is what a browser's Copy image puts on the clipboard alongside the image file itself.
+const isImageOnlyHtml = (html) => {
+    const body = new DOMParser().parseFromString(html, 'text/html').body;
+    return body.textContent.trim() === '' && body.querySelector('img') !== null;
+};
+
+const insertNodes = (view, nodes) => {
+    const transaction = view.state.tr;
+    nodes.forEach((node) => transaction.replaceSelectionWith(node));
+    view.dispatch(transaction.scrollIntoView());
+};
+
+// Every image node with the address, pointed at the saved copy, or removed when no copy could be saved.
+const replaceImages = (view, src, savedSrc) => {
+    const positions = [];
+    view.state.doc.descendants((node, position) => {
+        if (node.type.name === imageType && node.attrs.src === src) {
+            positions.push(position);
+        }
+    });
+    if (positions.length === 0) {
+        return;
+    }
+    const transaction = view.state.tr;
+    positions.reverse().forEach((position) => {
+        const node = transaction.doc.nodeAt(position);
+        if (savedSrc) {
+            transaction.setNodeMarkup(position, undefined, { ...node.attrs, src: savedSrc });
+        } else {
+            transaction.delete(position, position + node.nodeSize);
+        }
+    });
+    view.dispatch(transaction);
+};
+
+// Saves a copy of an image pasted or dropped from elsewhere, read by its address, then points its nodes at the copy. Most sites refuse to let another
+// page read their images, in which case the image is removed and Blazor tells the user to save it and add it with the image button.
+const copyIntoApp = async (entry, src) => {
+    let image = null;
+    try {
+        const response = await fetch(src);
+        image = response.ok ? await response.blob() : null;
+    } catch {
+        image = null;
+    }
+    let savedSrc = null;
+    if (image) {
+        savedSrc = await Images.upload(image, entry.images, entry.dotNetReference).catch(() => null);
+    } else {
+        entry.dotNetReference.invokeMethodAsync(entry.images.notCopiedMethodName);
+    }
+    if (editors.get(entry.elementId) === entry) {
+        replaceImages(viewOf(entry), src, savedSrc);
+    }
+};
+
+const imageSources = (doc) => {
+    const sources = new Set();
+    doc.descendants((node) => {
+        if (node.type.name === imageType) {
+            sources.add(node.attrs.src);
+        }
+    });
+    return sources;
+};
+
+// Pasted and dropped images must live in the app, so notes never depend on another site, or on another page's memory, keeping them. Where the box allows
+// images, an image-only paste saves the image file from the clipboard, and any other image added by an edit is copied in by its address. Where it does not,
+// images added by an edit are left out. Images the text already held, or that Blazor set, are left alone.
+const pastedImagePlugin = (entry) => new Milkdown.Plugin({
+    props: {
+        // Runs before the editor's own paste handling, which would otherwise insert the copied web content's image, pointing at the site it came from.
+        handleDOMEvents: {
+            paste: (view, event) => {
+                const files = Array.from(event.clipboardData?.files ?? []).filter(Images.isImage);
+                const html = event.clipboardData?.getData('text/html');
+                if (!entry.images || files.length === 0 || (html && !isImageOnlyHtml(html))) {
+                    return false;
+                }
+                event.preventDefault();
+                uploadImages(entry)(files, view.state.schema).then((nodes) => insertNodes(view, nodes));
+                return true;
+            }
+        }
+    },
+    appendTransaction: (transactions, previousState, state) => {
+        if (entry.applying || !transactions.some((transaction) => transaction.docChanged)) {
+            return null;
+        }
+        const previousSources = imageSources(previousState.doc);
+        const foreign = new Set();
+        const transaction = state.tr;
+        state.doc.descendants((node, position) => {
+            if (node.type.name !== imageType || previousSources.has(node.attrs.src)) {
+                return true;
+            }
+            const { src } = node.attrs;
+            const mapped = transaction.mapping.map(position);
+            if (!entry.images) {
+                transaction.delete(mapped, mapped + node.nodeSize);
+            } else if (!isAppImage(src)) {
+                foreign.add(src);
+            } else if (appAddress(src) !== src) {
+                transaction.setNodeMarkup(mapped, undefined, { ...node.attrs, src: appAddress(src) });
+            }
+            return false;
+        });
+        if (foreign.size > 0) {
+            // Started once this transaction is applied, so the nodes are in the document the copies replace them in.
+            queueMicrotask(() => foreign.forEach((src) => copyIntoApp(entry, src)));
+        }
+        return transaction.docChanged ? transaction : null;
+    }
+});
 
 const markdownOf = (entry, doc) => {
     let markdown = entry.markdownByDoc.get(doc);
@@ -243,14 +389,16 @@ const withEditor = async (elementId, use) => {
 
 const viewOf = (entry) => entry.builder.editor.action((ctx) => ctx.get(Milkdown.editorViewCtx));
 
-// The options carry placeholderText, maxLength and italicMarker.
+// The options carry placeholderText, maxLength, italicMarker, and images, which is null where the box does not allow images.
 export function create(elementId, markdown, options, dotNetReference, changedMethodName) {
     const root = document.getElementById(elementId);
     if (!root || editors.has(elementId)) {
         return;
     }
 
-    const entry = { markdown: markdown ?? '', maxLength: options.maxLength, dotNetReference, changedMethodName, applying: false, serialize: null, markdownByDoc: new WeakMap() };
+    const entry = {
+        elementId, markdown: markdown ?? '', maxLength: options.maxLength, images: options.images, dotNetReference, changedMethodName, applying: false, serialize: null, markdownByDoc: new WeakMap()
+    };
     const builder = new Milkdown.CrepeBuilder({ root, defaultValue: entry.markdown });
     builder.editor.config(configure(entry, options.italicMarker)).use(Milkdown.highlight);
     builder.addFeature(Milkdown.listItem).addFeature(Milkdown.linkTooltip).addFeature(Milkdown.cursor).addFeature(Milkdown.placeholder, { text: options.placeholderText, mode: 'doc' });
@@ -281,6 +429,15 @@ export function apply(elementId, action, linePrefix, placeholderText) {
         const view = viewOf(entry);
         view.focus();
         actions[action]?.(entry.builder.editor, view, linePrefix ?? '', placeholderText ?? '');
+    });
+}
+
+// Puts an image saved after the user picked it in place of the selection.
+export function insertImage(elementId, src, alt) {
+    return withEditor(elementId, (entry) => {
+        const view = viewOf(entry);
+        view.focus();
+        insertNodes(view, [imageNode(view.state.schema, src, alt)]);
     });
 }
 

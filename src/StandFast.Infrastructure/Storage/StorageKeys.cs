@@ -54,7 +54,9 @@ public static class StorageKeys
 
     public static string TaskRowKey(Guid taskId) => taskId.ToString("D");
 
-    /// <summary>Days off and tasks hang off a person, so one person's are a single partition.</summary>
+    public static string TaskImageRowKey(Guid imageId) => imageId.ToString("D");
+
+    /// <summary>Days off, tasks, and task images hang off a person, so one person's are a single partition.</summary>
     public static string PersonChildPartitionKey(Guid personId) => personId.ToString("D");
 
     public static string DayOffRowKey(Guid dayOffId) => dayOffId.ToString("D");

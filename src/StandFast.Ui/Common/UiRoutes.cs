@@ -22,6 +22,13 @@ public static class UiRoutes
 
     private const string PhotoSegment = "photo";
 
+    /// <summary>Endpoint that serves one image in task notes. <see cref="TaskImage"/> builds the address; the template is what the endpoint is mapped to.</summary>
+    public const string TaskImageTemplate = $"{Tasks}/{{ownerPersonId:guid}}/{TaskImageSegment}/{{imageId:guid}}";
+
+    public static string TaskImage(Guid ownerPersonId, Guid imageId) => $"{Tasks}/{ownerPersonId:D}/{TaskImageSegment}/{imageId:D}";
+
+    private const string TaskImageSegment = "images";
+
     /// <summary>Query-string key carrying the photo's save time, which changes the address whenever the photo is replaced.</summary>
     public const string PhotoVersionQueryKey = "v";
 

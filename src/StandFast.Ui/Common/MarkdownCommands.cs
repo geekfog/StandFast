@@ -2,7 +2,7 @@ using MudBlazor;
 
 namespace StandFast.Ui.Common;
 
-/// <summary>The formatted editor's handler for a toolbar command. markdown-visual.js keys its actions by these names.</summary>
+/// <summary>The formatted editor's handler for a toolbar command. markdown-visual.js keys its actions by these names, except <see cref="Image"/>, which the editor inserts itself.</summary>
 public enum MarkdownVisualAction
 {
     Bold,
@@ -18,6 +18,7 @@ public enum MarkdownVisualAction
     Indent,
     Quote,
     Link,
+    Image,
 }
 
 /// <summary>One toolbar action. <see cref="LinePrefix"/> distinguishes block commands (lists, quotes, headings) from inline wrapping commands in the markdown source.</summary>
@@ -35,6 +36,9 @@ public sealed record MarkdownCommand(string Tooltip, string Icon, MarkdownVisual
     public bool IsBlockCommand => LinePrefix is not null || Ordered;
 
     public bool IsListShiftCommand => ListShift != 0;
+
+    /// <summary>Shown only in a box that allows images, where it picks one, saves it, and links it in place of the selection.</summary>
+    public bool IsImageCommand => VisualAction == MarkdownVisualAction.Image;
 }
 
 /// <summary>The markdown toolbar definition, shared by every markdown field so all three board boxes offer identical formatting.</summary>
@@ -45,6 +49,12 @@ public static class MarkdownCommands
     /// <summary>Separates two markdown blocks, so a heading line and the list or paragraph after it render as separate blocks.</summary>
     public const string BlockSeparator = "\n\n";
 
+    /// <summary>The selection becomes the image's description, or the placeholder when nothing is selected. <see cref="ImageAfter"/> supplies the address.</summary>
+    public static readonly MarkdownCommand Image = new("Image", Icons.Material.Filled.Image, MarkdownVisualAction.Image, "![", Placeholder: "image");
+
+    public static string ImageAfter(string url) => $"]({url})";
+
+    /// <summary>Declared after <see cref="Image"/>, since static fields initialize in order.</summary>
     public static readonly IReadOnlyList<MarkdownCommand> All =
     [
         new("Bold", Icons.Material.Filled.FormatBold, MarkdownVisualAction.Bold, "**", "**", "bold text"),
@@ -60,5 +70,6 @@ public static class MarkdownCommands
         new("Indent list item", Icons.Material.Filled.FormatIndentIncrease, MarkdownVisualAction.Indent, ListShift: 1),
         new("Quote", Icons.Material.Filled.FormatQuote, MarkdownVisualAction.Quote, LinePrefix: "> "),
         new("Link", Icons.Material.Filled.Link, MarkdownVisualAction.Link, "[", "](https://)", "link text"),
+        Image,
     ];
 }

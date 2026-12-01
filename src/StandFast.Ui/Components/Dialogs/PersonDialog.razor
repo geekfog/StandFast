@@ -150,8 +150,6 @@
     /// <summary>Largest file the picker accepts. The browser scales it down before anything is sent, so this only turns away files that are not plausibly a photo.</summary>
     private const long PhotoSourceMaxBytes = 50L * 1024 * 1024;
 
-    private const string PhotoUnreadable = "That file could not be read as an image.";
-
     private string? photoError;
 
     private string? PhotoUrl => PersonPhotoUrls.Inline(Person.Photo);
@@ -188,12 +186,12 @@
             using MemoryStream buffer = new();
             await content.CopyToAsync(buffer);
 
-            Person.Photo = new PersonPhotoDto(PhotoFormat.ContentType, buffer.ToArray());
+            Person.Photo = new ImageDto(PhotoFormat.ContentType, buffer.ToArray());
             Person.IsPhotoChanged = true;
         }
         catch (JSException)
         {
-            photoError = PhotoUnreadable;
+            photoError = ValidationMessages.ImageUnreadable;
         }
     }
 

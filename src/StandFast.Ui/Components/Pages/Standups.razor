@@ -99,7 +99,7 @@
     private async Task ManageSprintsAsync(StandupDto standup)
     {
         DialogParameters<SprintsDialog> parameters = new() { { dialog => dialog.StandupId, standup.Id }, { dialog => dialog.StandupName, standup.Name } };
-        await DialogService.ShowAsync<SprintsDialog>(null, parameters, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+        await DialogService.ShowAsync<SprintsDialog>(null, parameters, DialogSizes.Wide);
     }
 
     private async Task DeleteAsync(StandupDto standup)

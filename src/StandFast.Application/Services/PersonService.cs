@@ -32,7 +32,7 @@ public sealed class PersonService(IPersonRepository people, ITaskRepository task
         return edit;
     }
 
-    public async Task<PersonPhotoDto?> GetPhotoAsync(Guid id, CancellationToken cancellationToken = default) =>
+    public async Task<ImageDto?> GetPhotoAsync(Guid id, CancellationToken cancellationToken = default) =>
         (await people.GetPhotoAsync(id, cancellationToken))?.ToDto();
 
     public async Task<Guid> SaveAsync(PersonEditDto person, CancellationToken cancellationToken = default)
@@ -85,10 +85,15 @@ public sealed class PersonService(IPersonRepository people, ITaskRepository task
             audit.Record(AuditEvents.PersonUpdated, AuditTargetType, report.Id.ToString(), $"{report.DisplayName} <{report.Email}>");
         }
 
-        // Their own task list goes with them. Tasks they requested of others stay on those lists, with no requester until one is picked.
+        // Their own task list, with the images in its notes, goes with them. Tasks they requested of others stay on those lists, with no requester until one is picked.
         foreach (WorkTask task in await tasks.GetForOwnerAsync(id, cancellationToken))
         {
             await tasks.DeleteAsync(id, task.Id, cancellationToken);
+        }
+
+        foreach (TaskImage image in await tasks.GetImagesAsync(id, cancellationToken))
+        {
+            await tasks.DeleteImageAsync(id, image.Id, cancellationToken);
         }
 
         await people.DeleteAsync(id, cancellationToken);

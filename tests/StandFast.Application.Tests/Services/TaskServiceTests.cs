@@ -1,8 +1,10 @@
 using FluentValidation;
 using StandFast.Application.Dtos;
+using StandFast.Application.Mapping;
 using StandFast.Application.Services;
 using StandFast.Application.Tests.Fakes;
 using StandFast.Application.Validation;
+using StandFast.Domain.Common;
 using StandFast.Domain.Entities;
 using StandFast.Domain.Enums;
 
@@ -24,7 +26,7 @@ public sealed class TaskServiceTests
     public TaskServiceTests()
     {
         states = new TaskStateService(tasks, clock, new TaskStateEditDtoValidator(), new RecordingAuditLog());
-        service = new TaskService(tasks, people, clock, new WorkTaskEditDtoValidator(), new RecordingAuditLog());
+        service = new TaskService(tasks, people, clock, new WorkTaskEditDtoValidator(), new TaskImageValidator(), new RecordingAuditLog());
     }
 
     private async Task<Guid> SetUpAsync(TaskStateGroup group = TaskStateGroup.Review)
@@ -191,5 +193,121 @@ public sealed class TaskServiceTests
 
         Assert.Empty(await tasks.GetForOwnerAsync(grace.Id));
         Assert.Equal(grace.Id, (await service.GetForOwnerAsync(AdaEmail))!.Tasks.Single().RequestedByPersonId);
+    }
+
+    private static readonly ImageDto Png = new(MarkdownImageFormat.ContentTypes[0], [1, 2, 3]);
+
+    /// <summary>Notes link to an image by the id in its address, whatever the rest of the address is.</summary>
+    private static string NotesShowing(TaskImageRefDto image) => $"![image](/images/{image.ImageId:D})";
+
+    [Fact]
+    public async Task Notes_AreSavedTrimmed_AndBlankNotesAreNone()
+    {
+        Guid stateId = await SetUpAsync();
+        WorkTaskEditDto task = NewTask(stateId, "Noted", 1);
+        task.Notes = "  **Call** first.  ";
+        Guid id = (await service.SaveAsync(AdaEmail, task)).Single();
+
+        Assert.Equal("**Call** first.", (await service.GetForOwnerAsync(AdaEmail))!.Tasks.Single().Notes);
+
+        WorkTaskEditDto edit = (await service.GetForOwnerAsync(AdaEmail))!.Tasks.Single().ToEditDto();
+        edit.Notes = "   ";
+        await service.SaveAsync(AdaEmail, edit);
+
+        Assert.Null((await tasks.GetAsync(ada.Id, id))!.Notes);
+    }
+
+    [Theory]
+    [InlineData("![](blob:https://outlook.office.com/0535f969-c9d1-4a87-a3d2-77fc111aeb2c)")]
+    [InlineData("Before ![logo](https://example.com/logo.png) after")]
+    [InlineData("![x](<//example.com/logo.png>)")]
+    [InlineData("![x](data:image/png;base64,AAAA)")]
+    public async Task Notes_ShowingAnImageFromOutsideTheApp_AreRefused(string notes)
+    {
+        Guid stateId = await SetUpAsync();
+        WorkTaskEditDto task = NewTask(stateId, "Noted", 1);
+        task.Notes = notes;
+
+        ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => service.SaveAsync(AdaEmail, task));
+        Assert.Contains(refused.Errors, failure => failure.ErrorMessage == ValidationMessages.TaskNotesOutsideImage);
+    }
+
+    [Fact]
+    public async Task Notes_ShowingImagesSavedInTheApp_AreSaved()
+    {
+        Guid stateId = await SetUpAsync();
+        WorkTaskEditDto task = NewTask(stateId, "Noted", 1);
+        task.Notes = $"{NotesShowing(await service.SaveImageAsync(AdaEmail, Png))}\n[a link](https://example.com)";
+
+        Assert.Single(await service.SaveAsync(AdaEmail, task));
+    }
+
+    [Fact]
+    public async Task AnImage_IsSavedToTheUsersList_AndRefusedWhenItIsNotAStoredFormatOrTooLarge()
+    {
+        await SetUpAsync();
+
+        TaskImageRefDto saved = await service.SaveImageAsync(AdaEmail, Png);
+
+        Assert.Equal(ada.Id, saved.OwnerPersonId);
+        Assert.Equal(Png.Content, (await service.GetImageAsync(ada.Id, saved.ImageId))!.Content);
+        Assert.Null(await service.GetImageAsync(grace.Id, saved.ImageId));
+        await Assert.ThrowsAsync<ValidationException>(() => service.SaveImageAsync(AdaEmail, new ImageDto("image/svg+xml", [1])));
+        await Assert.ThrowsAsync<ValidationException>(() => service.SaveImageAsync(AdaEmail, Png with { Content = new byte[DomainLimits.MarkdownImageMaxBytes + 1] }));
+        await Assert.ThrowsAsync<ValidationException>(() => service.SaveImageAsync("nobody@example.com", Png));
+    }
+
+    [Fact]
+    public async Task AnImageNoNotesLinkTo_IsRemovedOnTheNextSave_OnlyOnceItIsOlderThanTheRetention()
+    {
+        Guid stateId = await SetUpAsync();
+        TaskImageRefDto linked = await service.SaveImageAsync(AdaEmail, Png);
+        TaskImageRefDto unlinked = await service.SaveImageAsync(AdaEmail, Png);
+        WorkTaskEditDto task = NewTask(stateId, "Illustrated", 1);
+        task.Notes = NotesShowing(linked);
+
+        await service.SaveAsync(AdaEmail, task);
+        Assert.Equal(2, (await tasks.GetImagesAsync(ada.Id)).Count);
+
+        clock.UtcNow += TaskService.UnlinkedImageRetention + TimeSpan.FromMinutes(1);
+        await service.SaveAsync(AdaEmail, NewTask(stateId, "Plain", 2));
+
+        Assert.Equal([linked.ImageId], (await tasks.GetImagesAsync(ada.Id)).Select(image => image.Id));
+        Assert.Null(await service.GetImageAsync(ada.Id, unlinked.ImageId));
+
+        await service.DeleteAsync(AdaEmail, (await service.GetForOwnerAsync(AdaEmail))!.Tasks.Single(listed => listed.Title == "Illustrated").Id);
+        Assert.Empty(await tasks.GetImagesAsync(ada.Id));
+    }
+
+    [Fact]
+    public async Task TheSweep_RemovesOrphansOnListsNobodyChanges_OnlyOnceTheyAreOlderThanTheRetention()
+    {
+        Guid stateId = await SetUpAsync();
+        TaskImageRefDto shown = await service.SaveImageAsync(AdaEmail, Png);
+        TaskImageRefDto adasOrphan = await service.SaveImageAsync(AdaEmail, Png);
+        TaskImageRefDto gracesOrphan = await service.SaveImageAsync(grace.Email, Png);
+        WorkTaskEditDto task = NewTask(stateId, "Illustrated", 1);
+        task.Notes = NotesShowing(shown);
+        await service.SaveAsync(AdaEmail, task);
+
+        Assert.Equal(0, await service.RemoveUnlinkedImagesAsync());
+
+        clock.UtcNow += TaskService.UnlinkedImageRetention + TimeSpan.FromMinutes(1);
+
+        Assert.Equal(2, await service.RemoveUnlinkedImagesAsync());
+        Assert.Equal([shown.ImageId], (await tasks.GetAllImagesAsync()).Select(image => image.Id));
+        Assert.Null(await service.GetImageAsync(ada.Id, adasOrphan.ImageId));
+        Assert.Null(await service.GetImageAsync(grace.Id, gracesOrphan.ImageId));
+    }
+
+    [Fact]
+    public async Task RemovingAPerson_RemovesTheImagesOnTheirList()
+    {
+        await SetUpAsync();
+        await service.SaveImageAsync(grace.Email, Png);
+
+        await new PersonService(people, tasks, clock, new PersonEditDtoValidator(), new RecordingAuditLog()).DeleteAsync(grace.Id);
+
+        Assert.Empty(await tasks.GetImagesAsync(grace.Id));
     }
 }

@@ -153,9 +153,7 @@
 
         DialogParameters<PersonDialog> parameters = new() { { dialog => dialog.Person, edit }, { dialog => dialog.People, people } };
 
-        // Wider than the default, because the dialog carries a markdown editor with its own toolbar.
-        DialogOptions options = new() { MaxWidth = MaxWidth.Medium, FullWidth = true };
-        IDialogReference reference = await DialogService.ShowAsync<PersonDialog>(null, parameters, options);
+        IDialogReference reference = await DialogService.ShowAsync<PersonDialog>(null, parameters, DialogSizes.Wide);
 
         if (!(await reference.Result)!.Canceled)
         {
@@ -166,7 +164,7 @@
     private async Task ManageDaysOffAsync(PersonDto person)
     {
         DialogParameters<DaysOffDialog> parameters = new() { { dialog => dialog.PersonId, person.Id }, { dialog => dialog.PersonName, person.DisplayName } };
-        await DialogService.ShowAsync<DaysOffDialog>(null, parameters, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+        await DialogService.ShowAsync<DaysOffDialog>(null, parameters, DialogSizes.Wide);
     }
 
     private async Task DeleteAsync(PersonDto person)

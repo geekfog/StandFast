@@ -39,6 +39,7 @@ try
     builder.Services.AddScoped<BrowserTimeZone>();
     builder.Services.AddScoped<BrowserTimeZone>();
     builder.Services.AddSingleton<IMarkdownRenderer, MarkdownRenderer>();
+    builder.Services.AddHostedService<TaskImageCleanup>();
 
     builder.AddStandFastAuthentication();
 
@@ -77,7 +78,7 @@ try
     app.MapStaticAssets().AllowAnonymous();
     app.MapStandFastAuthentication();
     app.MapStandFastBackup();
-    app.MapStandFastPersonPhotos();
+    app.MapStandFastImages();
     app.MapStandFastManifest();
     app.MapHealthChecks(UiRoutes.HealthCheck).AllowAnonymous();
     app.MapRazorComponents<App>().AddInteractiveServerRenderMode();

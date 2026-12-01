@@ -26,7 +26,7 @@ public sealed class PersonEditDto
     public string? Department { get; set; }
 
     /// <summary>The photo as it should be after saving. Null means no photo. Only written when <see cref="IsPhotoChanged"/> is set.</summary>
-    public PersonPhotoDto? Photo { get; set; }
+    public ImageDto? Photo { get; set; }
 
     /// <summary>Set when the dialog uploaded or removed a photo, so a save that leaves the photo alone does not rewrite it.</summary>
     public bool IsPhotoChanged { get; set; }

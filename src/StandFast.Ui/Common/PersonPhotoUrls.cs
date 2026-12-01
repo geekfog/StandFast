@@ -14,5 +14,5 @@ public static class PersonPhotoUrls
         ? $"{UiRoutes.PersonPhoto(personId)}?{UiRoutes.PhotoVersionQueryKey}={savedUtc.UtcTicks.ToString(CultureInfo.InvariantCulture)}"
         : null;
 
-    public static string? Inline(PersonPhotoDto? photo) => photo is null ? null : $"data:{photo.ContentType};base64,{Convert.ToBase64String(photo.Content)}";
+    public static string? Inline(ImageDto? photo) => photo is null ? null : $"data:{photo.ContentType};base64,{Convert.ToBase64String(photo.Content)}";
 }

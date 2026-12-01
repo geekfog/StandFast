@@ -16,6 +16,8 @@ public static class TaskLabels
     public const string TitlesHint = "One task per line. Each is added with the settings below.";
     public const string RequestedBy = "Requested by";
     public const string Created = "Created";
+    public const string Notes = "Notes";
+    public const string NotesHint = "Anything worth keeping with the task. Paste, drop, or pick images to show them here.";
 
     /// <summary>Shown for a requester who has since been removed from People.</summary>
     public const string RequesterRemoved = "No longer in People";
