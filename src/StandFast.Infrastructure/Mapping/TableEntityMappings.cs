@@ -14,6 +14,9 @@ public static class TableEntityMappings
 {
     private const int MinutesPerHour = 60;
 
+    /// <summary>Separates the enum names in a column that holds a set of them.</summary>
+    private const char EnumSetSeparator = ',';
+
     public static Person ToDomain(this PersonTableEntity entity) => new()
     {
         Id = Guid.Parse(entity.RowKey),
@@ -367,7 +370,9 @@ public static class TableEntityMappings
 
     public static OrganizationSettings ToDomain(this OrganizationSettingsTableEntity entity) => new()
     {
-        SelfFirstOnBoard = entity.SelfFirstOnBoard ?? OrganizationSettings.DefaultSelfFirstOnBoard,
+        SelfFirstSections = entity.SelfFirstSections is { } sections
+            ? ToEnumSet<AttendanceState>(sections)
+            : entity.SelfFirstOnBoard == true ? Enum.GetValues<AttendanceState>().ToHashSet() : [],
         CreatedUtc = entity.CreatedUtc,
         ModifiedUtc = entity.ModifiedUtc,
         ETag = entity.ETag.ToString(),
@@ -377,11 +382,16 @@ public static class TableEntityMappings
     {
         PartitionKey = StorageKeys.OrganizationSettingsPartition,
         RowKey = StorageKeys.OrganizationSettingsRowKey,
-        SelfFirstOnBoard = settings.SelfFirstOnBoard,
+        SelfFirstSections = string.Join(EnumSetSeparator, settings.SelfFirstSections.Order()),
         CreatedUtc = settings.CreatedUtc,
         ModifiedUtc = settings.ModifiedUtc,
         ETag = ToETag(settings.ETag),
     };
+
+    /// <summary>Reads a column of comma-separated enum names, skipping any name the enum no longer has.</summary>
+    private static HashSet<TEnum> ToEnumSet<TEnum>(string names) where TEnum : struct, Enum =>
+        [.. names.Split(EnumSetSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(name => Enum.TryParse(name, out TEnum value) && Enum.IsDefined(value) ? value : (TEnum?)null).OfType<TEnum>()];
 
     private static ETag ToETag(string? value) => string.IsNullOrWhiteSpace(value) ? ETag.All : new ETag(value);
 }

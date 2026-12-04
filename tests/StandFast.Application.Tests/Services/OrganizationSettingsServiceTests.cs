@@ -3,6 +3,7 @@ using StandFast.Application.Services;
 using StandFast.Application.Tests.Fakes;
 using StandFast.Domain.Abstractions;
 using StandFast.Domain.Entities;
+using StandFast.Domain.Enums;
 
 namespace StandFast.Application.Tests.Services;
 
@@ -14,20 +15,23 @@ public sealed class OrganizationSettingsServiceTests
     public OrganizationSettingsServiceTests() => service = new OrganizationSettingsService(repository, new FixedClock(BoardTestContext.Now), new RecordingAuditLog());
 
     [Fact]
-    public async Task NothingSaved_ReadsTheDefault_WhichKeepsTheStarredPersonInTheirSortedPlace()
+    public async Task NothingSaved_ReadsTheDefault_WhichKeepsTheStarredPersonInTheirSortedPlaceInEverySection()
     {
-        Assert.Equal(OrganizationSettingsDto.Default, await service.GetAsync());
-        Assert.False(OrganizationSettingsDto.Default.SelfFirstOnBoard);
+        OrganizationSettingsDto settings = await service.GetAsync();
+
+        Assert.Empty(settings.SelfFirstSections);
+        Assert.All(Enum.GetValues<AttendanceState>(), section => Assert.False(settings.ListsSelfFirst(section)));
     }
 
     [Fact]
-    public async Task TurningOnSelfFirst_IsKept_AndCanBeTurnedOffAgain()
+    public async Task TurningOnSelfFirst_AppliesToThatSectionOnly_AndCanBeTurnedOffAgain()
     {
-        await service.SetSelfFirstOnBoardAsync(true);
-        Assert.True((await service.GetAsync()).SelfFirstOnBoard);
+        await service.SetSelfFirstAsync(AttendanceState.Roster, true);
+        await service.SetSelfFirstAsync(AttendanceState.Presented, true);
+        Assert.Equal([AttendanceState.Roster, AttendanceState.Presented], (await service.GetAsync()).SelfFirstSections.Order());
 
-        await service.SetSelfFirstOnBoardAsync(false);
-        Assert.False((await service.GetAsync()).SelfFirstOnBoard);
+        await service.SetSelfFirstAsync(AttendanceState.Roster, false);
+        Assert.Equal([AttendanceState.Presented], (await service.GetAsync()).SelfFirstSections);
     }
 
     private sealed class InMemoryOrganizationSettingsRepository : IOrganizationSettingsRepository

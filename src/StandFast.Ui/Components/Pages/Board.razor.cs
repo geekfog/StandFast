@@ -17,13 +17,6 @@ namespace StandFast.Ui.Components.Pages;
 
 public partial class Board : IDisposable
 {
-    /// <summary>
-    /// Columns across the board, left to right, each listing the states it holds from the top. Leaders and guests sit under the people present, since
-    /// all of them are here, and move on to presented only where the standup lets them. Driving the markup from this keeps the columns and the tap transitions in step.
-    /// </summary>
-    private static readonly AttendanceState[][] BoardColumns =
-        [[AttendanceState.Roster], [AttendanceState.Available, AttendanceState.Leader, AttendanceState.Guest], [AttendanceState.Presented]];
-
     private IReadOnlyList<StandupDto> standups = [];
     private OrganizationSettingsDto organizationSettings = OrganizationSettingsDto.Default;
     private StandupBoardDto? board;
@@ -265,7 +258,7 @@ public partial class Board : IDisposable
     public void Dispose() => boardChangeSubscription?.Dispose();
 
     /// <summary>
-    /// Everyone in one state, in that column's order. The reader's own card comes first instead when the organization has turned that on. The roster and
+    /// Everyone in one state, in that column's order. The reader's own card comes first instead where the organization has turned that on for the section. The roster and
     /// Presented list only the kind of attendee their filter is set to.
     /// </summary>
     private IReadOnlyList<BoardParticipantDto> ParticipantsIn(AttendanceState state)
@@ -276,7 +269,7 @@ public partial class Board : IDisposable
         }
 
         IReadOnlyList<BoardParticipantDto> ordered = board.Participants.Where(participant => participant.State == state && InKindView(state, participant)).InColumnOrder(state);
-        return organizationSettings.SelfFirstOnBoard ? [.. ordered.OrderByDescending(participant => Preferences.IsSelf(participant.Email))] : ordered;
+        return organizationSettings.ListsSelfFirst(state) ? [.. ordered.OrderByDescending(participant => Preferences.IsSelf(participant.Email))] : ordered;
     }
 
     /// <summary>A section's heading, telling whether the kind of attendee it holds can present at the selected standup.</summary>

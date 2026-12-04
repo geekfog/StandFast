@@ -52,15 +52,30 @@ public static class StandFastTheme
         Color color => $"var(--mud-palette-{color.ToString().ToLowerInvariant()})",
     };
 
-    /// <summary>Column heading shown above each board list. The leader and guest sections say whether the standup lets <paramref name="presents"/> their kind present.</summary>
-    public static string ColumnTitle(Domain.Enums.AttendanceState state, bool presents) => state switch
+    /// <summary>
+    /// Columns across the board, left to right, each listing the sections it holds from the top. Leaders and guests sit under the people present, since
+    /// all of them are here, and move on to presented only where the standup lets them. Driving the markup from this keeps the columns and the tap transitions in step.
+    /// </summary>
+    public static readonly Domain.Enums.AttendanceState[][] BoardColumns =
+        [[Domain.Enums.AttendanceState.Roster], [Domain.Enums.AttendanceState.Available, Domain.Enums.AttendanceState.Leader, Domain.Enums.AttendanceState.Guest], [Domain.Enums.AttendanceState.Presented]];
+
+    /// <summary>Every board section in reading order: down each column, then across, so screens that list the sections match the board.</summary>
+    public static readonly IReadOnlyList<Domain.Enums.AttendanceState> BoardSections = [.. BoardColumns.SelectMany(column => column)];
+
+    /// <summary>A board section's name on its own, as screens that list the sections show it.</summary>
+    public static string SectionName(Domain.Enums.AttendanceState state) => state switch
     {
         Domain.Enums.AttendanceState.Available => "Present, can be called on",
         Domain.Enums.AttendanceState.Presented => "Presented",
-        Domain.Enums.AttendanceState.Leader => presents ? "Leaders, can present" : "Leaders, not presenting",
-        Domain.Enums.AttendanceState.Guest => presents ? "Guests, can present" : "Guests, not presenting",
+        Domain.Enums.AttendanceState.Leader => "Leaders",
+        Domain.Enums.AttendanceState.Guest => "Guests",
         _ => "Roster",
     };
+
+    /// <summary>Column heading shown above each board list. The leader and guest sections say whether the standup lets <paramref name="presents"/> their kind present.</summary>
+    public static string ColumnTitle(Domain.Enums.AttendanceState state, bool presents) => state is Domain.Enums.AttendanceState.Leader or Domain.Enums.AttendanceState.Guest
+        ? $"{SectionName(state)}, {(presents ? "can present" : "not presenting")}"
+        : SectionName(state);
 
     /// <summary>Icon for a date's lock state, so the board's button and the activity report mark a closed day the same way.</summary>
     public static string LockIcon(bool isLocked) => isLocked ? Icons.Material.Filled.Lock : Icons.Material.Filled.LockOpen;

@@ -13,10 +13,11 @@ public static class CalendarLabels
     public const string DaysOff = "Days off";
     public const string Settings = "Settings";
 
-    /// <summary>The organization setting that lists the reader's own card, the one with the star, first in each board section.</summary>
-    public const string SelfFirstOnBoard = "List the starred person first in each board section";
+    /// <summary>The organization setting that lists the reader's own card, the one with the star, first in the board sections it is turned on for.</summary>
+    public const string SelfFirstOnBoard = "List the starred person first in these board sections";
 
-    public const string SelfFirstOnBoardDescription = "When on, each signed-in user's own card, the one marked with a star, is listed first in every board section. When off, it keeps its sorted place.";
+    public const string SelfFirstOnBoardDescription =
+        "In each section checked, every signed-in user's own card, the one marked with a star, is listed first. In each section left unchecked, it keeps its sorted place.";
 
     public const string OrganizationIcon = Icons.Material.Filled.CorporateFare;
     public const string HolidayIcon = Icons.Material.Filled.Celebration;

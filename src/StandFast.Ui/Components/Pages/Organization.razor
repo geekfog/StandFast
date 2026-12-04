@@ -67,8 +67,13 @@
         </MudTable>
     </MudTabPanel>
     <MudTabPanel Text="@CalendarLabels.Settings" Icon="@CalendarLabels.SettingsIcon">
-        <MudCheckBox T="bool" Value="@settings.SelfFirstOnBoard" ValueChanged="SetSelfFirstOnBoardAsync" Disabled="isLoading" Color="Color.Primary" Label="@CalendarLabels.SelfFirstOnBoard" />
-        <MudText Typo="Typo.body2" Class="mud-text-secondary ml-11">@CalendarLabels.SelfFirstOnBoardDescription</MudText>
+        <MudText Typo="Typo.subtitle1">@CalendarLabels.SelfFirstOnBoard</MudText>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">@CalendarLabels.SelfFirstOnBoardDescription</MudText>
+        @foreach (AttendanceState section in StandFastTheme.BoardSections)
+        {
+            <MudCheckBox T="bool" Value="@settings.ListsSelfFirst(section)" ValueChanged="@(selfFirst => SetSelfFirstAsync(section, selfFirst))" Disabled="isLoading" Color="Color.Primary"
+                         Label="@StandFastTheme.SectionName(section)" />
+        }
     </MudTabPanel>
 </MudTabs>
 
@@ -116,10 +121,10 @@
         }
     }
 
-    private async Task SetSelfFirstOnBoardAsync(bool selfFirstOnBoard)
+    private async Task SetSelfFirstAsync(AttendanceState section, bool selfFirst)
     {
-        await OrganizationSettingsService.SetSelfFirstOnBoardAsync(selfFirstOnBoard);
-        settings = settings with { SelfFirstOnBoard = selfFirstOnBoard };
+        await OrganizationSettingsService.SetSelfFirstAsync(section, selfFirst);
+        settings = await OrganizationSettingsService.GetAsync();
         Snackbar.Add("Setting saved.", Severity.Success);
     }
 
