@@ -13,7 +13,10 @@ public sealed class OrganizationSettingsTableEntity : ITableEntity
 
     public ETag ETag { get; set; }
 
-    /// <summary>Nullable so a row saved before the setting existed reads as its default.</summary>
+    /// <summary>Names of the board sections that list the signed-in user's own card first, comma-separated. Null on a row saved before the setting was per section.</summary>
+    public string? SelfFirstSections { get; set; }
+
+    /// <summary>Read only, from a row saved when one setting covered every board section: true lists the user's own card first in all of them.</summary>
     public bool? SelfFirstOnBoard { get; set; }
 
     public DateTimeOffset CreatedUtc { get; set; }

@@ -34,8 +34,18 @@ public sealed class TableEntityMappingsTests
     [Fact]
     public void OrganizationSettings_RoundTrip_AndARowSavedBeforeASettingExistedReadsItsDefault()
     {
-        Assert.True(new OrganizationSettings { SelfFirstOnBoard = true }.ToTableEntity().ToDomain().SelfFirstOnBoard);
-        Assert.Equal(OrganizationSettings.DefaultSelfFirstOnBoard, new OrganizationSettingsTableEntity().ToDomain().SelfFirstOnBoard);
+        HashSet<AttendanceState> sections = [AttendanceState.Roster, AttendanceState.Guest];
+        Assert.Equal(sections, new OrganizationSettings { SelfFirstSections = sections }.ToTableEntity().ToDomain().SelfFirstSections);
+        Assert.Empty(new OrganizationSettings().ToTableEntity().ToDomain().SelfFirstSections);
+        Assert.Empty(new OrganizationSettingsTableEntity().ToDomain().SelfFirstSections);
+    }
+
+    [Fact]
+    public void OrganizationSettings_SavedWhenOneSettingCoveredEverySection_ReadsAsEverySection_AndAnUnknownSectionIsSkipped()
+    {
+        Assert.Equal(Enum.GetValues<AttendanceState>(), new OrganizationSettingsTableEntity { SelfFirstOnBoard = true }.ToDomain().SelfFirstSections.Order());
+        Assert.Empty(new OrganizationSettingsTableEntity { SelfFirstOnBoard = false }.ToDomain().SelfFirstSections);
+        Assert.Equal([AttendanceState.Presented], new OrganizationSettingsTableEntity { SelfFirstSections = "Retired,Presented,99", SelfFirstOnBoard = true }.ToDomain().SelfFirstSections);
     }
 
     [Fact]
