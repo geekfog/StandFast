@@ -958,3 +958,41 @@
     margin-bottom: 0;
     margin-top: 0;
 }
+
+/* Sized like a 24px icon in a 48px icon button: the picture fills the box, and the fallback icon sits inside it at an icon's usual size. */
+.standfast-user-avatar {
+    border-radius: 50%;
+    display: block;
+    height: 32px;
+    overflow: hidden;
+    position: relative;
+    width: 32px;
+}
+
+/* Large enough that a detailed picture stays legible, and still within the 200px picture a high-density screen draws it from. */
+.standfast-user-avatar-large {
+    height: 96px;
+    width: 96px;
+}
+
+.standfast-user-avatar > .mud-icon-root {
+    height: 75%;
+    left: 12.5%;
+    position: absolute;
+    top: 12.5%;
+    width: 75%;
+}
+
+.standfast-user-avatar > img {
+    border-radius: 50%;
+    height: 100%;
+    inset: 0;
+    object-fit: cover;
+    position: absolute;
+    width: 100%;
+}
+
+/* At app bar size a thin rim drawn around a round picture falls between pixels and shows as specks at its edges, so the small picture is trimmed past it. */
+.standfast-user-avatar:not(.standfast-user-avatar-large) > img {
+    transform: scale(1.1);
+}

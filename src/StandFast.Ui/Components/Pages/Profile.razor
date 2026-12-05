@@ -1,0 +1,120 @@
+@page "/profile"
+@attribute [Authorize]
+@using System.Security.Claims
+@inject IdentityProviderProfile ProviderProfileService
+@inject Microsoft.Extensions.Options.IOptions<StandFastUiOptions> UiOptions
+
+<PageTitle>@AppInfo.PageTitle(ProfileLabels.Profile)</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Medium" Class="mt-4">
+    <MudPaper Class="pa-8" Elevation="1">
+        <div class="d-flex align-center gap-4 mb-6">
+            <UserAvatar Picture="@user.Picture()" Large="true" />
+            <div>
+                <h1 class="mud-typography mud-typography-h5">@(user.DisplayName() ?? ProfileLabels.Profile)</h1>
+                <MudText Typo="Typo.subtitle1" Class="mud-text-secondary">@user.Email()</MudText>
+            </div>
+        </div>
+
+        <h2 class="mud-typography mud-typography-h6 mb-1">In @AppInfo.Name</h2>
+        <MudSimpleTable Dense="true" Elevation="0" Class="mb-6">
+            <tbody>
+                <tr>
+                    <td>Matched in People</td>
+                    <td>@(Preferences.IsInPeople ? "Yes, so you have a task list" : "No, so you have no task list")</td>
+                </tr>
+                <tr>
+                    <td>Signed in</td>
+                    <td>@Moment(user.SignedInUtc())</td>
+                </tr>
+                <tr>
+                    <td>Provider access expires</td>
+                    <td>@Moment(user.AccessTokenExpiresUtc())</td>
+                </tr>
+            </tbody>
+        </MudSimpleTable>
+
+        <h2 class="mud-typography mud-typography-h6 mb-1">From your sign-in</h2>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">What the identity provider said about you when you signed in, which @AppInfo.Name keeps until you sign out.</MudText>
+        @ClaimTable(user.IdentityClaims().Select(claim => KeyValuePair.Create(claim.Type, claim.Value)))
+
+        <div class="d-flex align-center mt-6 mb-1">
+            <h2 class="mud-typography mud-typography-h6">From the identity provider now</h2>
+            <MudSpacer />
+            <MudTooltip Text="Ask again">
+                <MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small" Disabled="@(provider is null)" OnClick="LoadProviderAsync" aria-label="Ask again" />
+            </MudTooltip>
+        </div>
+        @if (provider is null)
+        {
+            <MudProgressLinear Indeterminate="true" />
+        }
+        else
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
+                Asked of @(provider.UserInfoEndpoint ?? UiFormats.UnavailableSymbol), found in the discovery document of @(provider.Issuer ?? UiFormats.UnavailableSymbol).
+            </MudText>
+            @if (provider.Problem is { } problem)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">@problem</MudAlert>
+            }
+            else
+            {
+                @ClaimTable(provider.Claims)
+            }
+        }
+    </MudPaper>
+</MudContainer>
+
+@code {
+    private ClaimsPrincipal user = new();
+    private ProviderProfile? provider;
+
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
+
+    /// <summary>The signed-in user's settings, loaded once by the layout, which say whether the user is in People.</summary>
+    [CascadingParameter]
+    private UserPreferencesDto Preferences { get; set; } = UserPreferencesDto.Default;
+
+    private TimeZoneInfo TimeZone => UiOptions.Value.ResolveTimeZone();
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthenticationStateTask is not null)
+        {
+            user = (await AuthenticationStateTask).User;
+        }
+    }
+
+    // The provider is asked only on the interactive circuit, never on the prerender, so opening the page asks it once.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await LoadProviderAsync();
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadProviderAsync()
+    {
+        provider = null;
+        provider = await ProviderProfileService.GetAsync(user.AccessToken());
+    }
+
+    private string Moment(DateTimeOffset? moment) => moment is null ? UiFormats.UnavailableSymbol : moment.ToLocalDisplay(TimeZone);
+
+    private RenderFragment ClaimTable(IEnumerable<KeyValuePair<string, string>> claims) =>
+        @<MudSimpleTable Dense="true" Elevation="0">
+            <tbody>
+                @foreach ((string type, string value) in claims)
+                {
+                    <tr>
+                        <td title="@type">@ProfileLabels.ClaimName(type)</td>
+                        <td style="word-break: break-all;">@ProfileLabels.ClaimValue(type, value, TimeZone)</td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>;
+}

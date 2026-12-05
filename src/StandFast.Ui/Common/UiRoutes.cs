@@ -11,6 +11,7 @@ public static class UiRoutes
     public const string Organization = "/organization";
     public const string Tasks = "/tasks";
     public const string About = "/about";
+    public const string Profile = "/profile";
 
     /// <summary>Endpoint that streams the backup file. Separate from the page because a download is a plain HTTP response with its own headers, not a Blazor navigation.</summary>
     public const string BackupDownload = "/backup/download";

@@ -106,6 +106,7 @@ People, holidays, task states, standups, rosters, and sprints are set up ahead o
 | Organization | Holidays the whole organization takes, each a full or half day, on a Holidays tab, and the task states every task list picks from, each with its state grouping, on a Task states tab. A Settings tab can list the starred person, each user's own card, first in any of the board's sections, each chosen on its own. | One holiday per date. Task state titles must be unique, and a state cannot be removed while any task is in it. Listing the starred person first is off in every section by default, which keeps their card in its sorted place; the setting applies to everyone. A setting saved before sections were chosen separately turns on every section. |
 | Backup and restore | The whole data set downloads as one file and can be restored into any StandFast environment. | Restoring replaces all data. The audit log and each user's own settings are not included. |
 | Appearance | Light or dark mode follows each user to any browser. | |
+| Profile | The account menu button beside the light and dark mode button shows your picture from the identity provider, such as your Gravatar, or a person icon when there is none. Your name in that menu opens a Profile page showing whether your sign-in address matched someone in People, when you signed in, what the identity provider said about you at sign-in, and what it holds for you now, asked live of the user info endpoint named in its discovery document. | Asking the provider live needs the access token from your last sign-in, so once it expires, or for a sign-in from before the page existed, the page asks you to sign out and sign in again. |
 | Browser-installed app | StandFast can be installed from the browser to open in its own window with its own icon. | Offered by Edge and Chrome. |
 
 # <a id="technical-overview">💻</a> Technical Overview
@@ -351,6 +352,9 @@ Listed so a value found in a deployed app can be traced to what produced it. Non
 - Added notes to tasks, written with the formatting toolbar in the task's edit dialog, where images can be added with an image button or by pasting or dropping them, and are always saved in StandFast rather than linked from where they came from. The Tasks page shows the notes in a Notes column as one line of plain text, with the full text on hover.
 - Fixed restoring a backup holding many profile photos, which could fail partway and leave the photos out.
 - Let the Organization screen's Settings tab list the starred person first in each board section separately, with a checkbox per section: Roster, Present, Leaders, Guests, and Presented. An organization that had the setting on keeps it on in every section.
+- Fixed the Tasks page saying your sign-in address does not match anyone in People when the page was opened directly, refreshed, or reloaded by the browser, instead of from the menu.
+- Added a Profile page, opened from your name in the account menu, showing what StandFast and the identity provider know about you.
+- Showed your picture from the identity provider, such as your Gravatar, as the account menu button and at the top of the Profile page, with a person icon when there is none.
 
 ### v01.08.00 — 2026-11-19
 
