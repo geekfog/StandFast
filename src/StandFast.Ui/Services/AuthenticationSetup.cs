@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
@@ -5,6 +7,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using StandFast.Domain.Abstractions;
 using StandFast.Ui.Common;
 using StandFast.Ui.Configuration;
 
@@ -80,7 +83,7 @@ public static class AuthenticationSetup
             options.SignedOutCallbackPath = oidc.SignedOutCallbackPath;
             options.SignedOutRedirectUri = oidc.SignedOutRedirectUri;
 
-            // The board only needs identity, never a downstream API call, so no tokens are kept after the code exchange.
+            // Only the access token is kept, as a session claim, for the profile page's call to the provider's user info endpoint; the ID and refresh tokens are dropped.
             options.SaveTokens = false;
             options.GetClaimsFromUserInfoEndpoint = true;
 
@@ -91,6 +94,24 @@ public static class AuthenticationSetup
             // Kinde ends its session through a `redirect` query parameter rather than the RP-initiated `post_logout_redirect_uri` this handler sends,
             // and honours it without an id_token_hint (which is unavailable here because no tokens are kept). Sending both leaves a spec-compliant
             // provider unaffected, since an unrecognised parameter is ignored, while making Kinde return the user to the app after signing out.
+            options.Events.OnTokenValidated = context =>
+            {
+                DateTimeOffset now = context.HttpContext.RequestServices.GetRequiredService<IClock>().UtcNow;
+                ClaimsIdentity? identity = context.Principal?.Identity as ClaimsIdentity;
+                identity?.AddClaim(UserClaims.MomentClaim(UserClaims.SignedInType, now));
+
+                if (identity is not null && context.TokenEndpointResponse is { AccessToken: { Length: > 0 } accessToken } response)
+                {
+                    identity.AddClaim(new Claim(UserClaims.AccessTokenType, accessToken));
+                    if (int.TryParse(response.ExpiresIn, NumberStyles.Integer, CultureInfo.InvariantCulture, out int lifetimeSeconds))
+                    {
+                        identity.AddClaim(UserClaims.MomentClaim(UserClaims.AccessTokenExpiresType, now.AddSeconds(lifetimeSeconds)));
+                    }
+                }
+
+                return Task.CompletedTask;
+            };
+
             options.Events.OnRedirectToIdentityProviderForSignOut = context =>
             {
                 string? postLogoutRedirectUri = context.ProtocolMessage.PostLogoutRedirectUri;

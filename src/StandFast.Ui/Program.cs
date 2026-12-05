@@ -39,6 +39,7 @@ try
     builder.Services.AddScoped<BrowserTimeZone>();
     builder.Services.AddScoped<BrowserTimeZone>();
     builder.Services.AddSingleton<IMarkdownRenderer, MarkdownRenderer>();
+    builder.Services.AddHttpClient<IdentityProviderProfile>();
     builder.Services.AddHostedService<TaskImageCleanup>();
 
     builder.AddStandFastAuthentication();

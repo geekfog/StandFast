@@ -118,6 +118,8 @@
     private IReadOnlyList<TaskRow> doneRows = [];
     private bool isLoading = true;
     private bool showDone;
+    private bool hasLoaded;
+    private string? loadedEmail;
 
     /// <summary>The signed-in user's settings, loaded once by the layout, whose address picks which list is shown.</summary>
     [CascadingParameter]
@@ -148,12 +150,23 @@
 
     private string EmptyText => showDone ? "No done tasks." : list?.Tasks.Count > 0 ? "Every task is done. Show done tasks to list them." : "No tasks yet.";
 
-    protected override Task OnInitializedAsync() => ReloadAsync();
+    // The layout's settings arrive after this list first renders when the page is opened directly, so the list is loaded again once the address is known.
+    protected override async Task OnParametersSetAsync()
+    {
+        if (hasLoaded && string.Equals(loadedEmail, Preferences.Email, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        hasLoaded = true;
+        loadedEmail = Preferences.Email;
+        await ReloadAsync();
+    }
 
     private async Task ReloadAsync()
     {
         isLoading = true;
-        (list, states, people) = (await TaskService.GetForOwnerAsync(Preferences.Email), await TaskStateService.GetAllAsync(), await PersonService.GetAllAsync());
+        (list, states, people) = (await TaskService.GetForOwnerAsync(loadedEmail), await TaskStateService.GetAllAsync(), await PersonService.GetAllAsync());
         IReadOnlyDictionary<Guid, int> conflicts = list?.Tasks.DueAheadOfMoreUrgent() ?? new Dictionary<Guid, int>();
         DateOnly today = Clock.Today(TimeZone);
         TaskRow[] rows = [.. list?.Tasks.Select(task => ToRow(task, task.DaysPastDue(today), conflicts.GetValueOrDefault(task.Id))) ?? []];
@@ -200,7 +213,7 @@
         DialogParameters<TaskDialog> parameters = new()
         {
             { dialog => dialog.Item, edit },
-            { dialog => dialog.OwnerEmail, Preferences.Email },
+            { dialog => dialog.OwnerEmail, loadedEmail },
             { dialog => dialog.States, states },
             { dialog => dialog.People, people },
         };

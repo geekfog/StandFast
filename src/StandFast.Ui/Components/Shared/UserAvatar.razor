@@ -1,0 +1,20 @@
+@* The picture sits over the person icon, so a picture that is transparent, such as a Gravatar placeholder, or that fails to load leaves the icon showing. *@
+<span class="standfast-user-avatar @(Large ? LargeClass : null)">
+    <MudIcon Icon="@Icons.Material.Filled.AccountCircle" />
+    @if (Picture is not null)
+    {
+        <img src="@Picture" alt="" referrerpolicy="no-referrer" onerror="this.remove()" />
+    }
+</span>
+
+@code {
+    private const string LargeClass = "standfast-user-avatar-large";
+
+    /// <summary>The address of the user's profile picture, or null to show only the icon.</summary>
+    [Parameter]
+    public string? Picture { get; set; }
+
+    /// <summary>Sized to head a page rather than to sit in an icon button.</summary>
+    [Parameter]
+    public bool Large { get; set; }
+}

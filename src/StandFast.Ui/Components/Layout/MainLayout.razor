@@ -23,10 +23,15 @@
         <MudIconButton Icon="@(isDarkMode ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)" Color="Color.Inherit" OnClick="ToggleDarkMode" aria-label="Toggle dark mode" />
         <AuthorizeView>
             <Authorized>
-                <MudMenu Icon="@Icons.Material.Filled.AccountCircle" Color="Color.Inherit" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
-                    <MudText Typo="Typo.body2" Class="px-4 py-2">@context.User.Identity?.Name</MudText>
-                    <MudDivider />
-                    <MudMenuItem Href="@UiRoutes.SignOut" Icon="@Icons.Material.Filled.Logout">Sign out</MudMenuItem>
+                <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                    <ActivatorContent Context="menu">
+                        <MudIconButton Color="Color.Inherit" OnClick="@menu.ToggleAsync" Class="pa-2" aria-label="Account"><UserAvatar Picture="@context.User.Picture()" /></MudIconButton>
+                    </ActivatorContent>
+                    <ChildContent>
+                        <MudMenuItem Href="@UiRoutes.Profile" Icon="@ProfileLabels.ProfileIcon">@context.User.Identity?.Name</MudMenuItem>
+                        <MudDivider />
+                        <MudMenuItem Href="@UiRoutes.SignOut" Icon="@Icons.Material.Filled.Logout">Sign out</MudMenuItem>
+                    </ChildContent>
                 </MudMenu>
             </Authorized>
             <NotAuthorized>
