@@ -1,0 +1,54 @@
+@using StandFast.Domain.Common
+
+@* One column per day behind the schedule's sprints, with the month and day along the top. It re-renders only when its days change, which keeps moving a sprint cheap however far back the view has scrolled. *@
+<div class="standfast-schedule-axis" aria-hidden="true">
+    @for (int offset = 0; offset < Days; offset++)
+    {
+        DateOnly date = Start.AddDays(offset);
+        <div class="@DayClass(date)" style="width: @(DayWidth)px;">
+            @if (ShowsMonth(date))
+            {
+                <span class="standfast-schedule-month">@date.ToString(UiFormats.MonthAndYear)</span>
+            }
+            <span class="standfast-schedule-day-number">@date.Day</span>
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>Days a month's name spans, so today's label is left out when the next month's would run into it.</summary>
+    private const int MonthLabelDays = 3;
+
+    private (DateOnly Start, int Days, DateOnly Today, int DayWidth) rendered;
+
+    [Parameter]
+    [EditorRequired]
+    public DateOnly Start { get; set; }
+
+    [Parameter]
+    [EditorRequired]
+    public int Days { get; set; }
+
+    [Parameter]
+    [EditorRequired]
+    public DateOnly Today { get; set; }
+
+    [Parameter]
+    [EditorRequired]
+    public int DayWidth { get; set; }
+
+    /// <summary>Days that carry the month's name: the first of each month, the first day drawn, and today, which is where the view opens.</summary>
+    private bool ShowsMonth(DateOnly date) =>
+        date.Day == 1 || date == Start || (date == Today && date.Day <= DateTime.DaysInMonth(date.Year, date.Month) - MonthLabelDays);
+
+    private string DayClass(DateOnly date) => string.Join(' ', new[]
+    {
+        "standfast-schedule-day",
+        WorkCalendar.BusinessDays.Includes(date.DayOfWeek) ? null : "standfast-schedule-weekend",
+        date == Today ? "standfast-schedule-today" : null,
+    }.OfType<string>());
+
+    protected override bool ShouldRender() => rendered != (Start, Days, Today, DayWidth);
+
+    protected override void OnAfterRender(bool firstRender) => rendered = (Start, Days, Today, DayWidth);
+}

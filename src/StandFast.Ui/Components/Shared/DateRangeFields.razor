@@ -1,0 +1,21 @@
+@* A start and an end date, each picked with one click on its own calendar, which closes on the pick. The end calendar starts at the start date. *@
+<div class="d-flex gap-3">
+    <MudDatePicker Date="@Start.ToPickerDate()" DateChanged="@(date => StartChanged.InvokeAsync(date.FromPickerDate()))" Label="@CalendarLabels.StartDate"
+                   DateFormat="@UiFormats.ShortDate" AutoClose="true" Variant="Variant.Outlined" />
+    <MudDatePicker Date="@End.ToPickerDate()" DateChanged="@(date => EndChanged.InvokeAsync(date.FromPickerDate()))" Label="@CalendarLabels.EndDate"
+                   DateFormat="@UiFormats.ShortDate" AutoClose="true" MinDate="@Start.ToPickerDate()" Variant="Variant.Outlined" />
+</div>
+
+@code {
+    [Parameter]
+    public DateOnly? Start { get; set; }
+
+    [Parameter]
+    public EventCallback<DateOnly?> StartChanged { get; set; }
+
+    [Parameter]
+    public DateOnly? End { get; set; }
+
+    [Parameter]
+    public EventCallback<DateOnly?> EndChanged { get; set; }
+}

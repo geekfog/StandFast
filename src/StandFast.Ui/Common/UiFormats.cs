@@ -17,6 +17,9 @@ public static class UiFormats
 
     /// <summary>Date without its year, for axis ticks and table headings where the year is already given by the range.</summary>
     public const string DayAndMonth = "d MMM";
+
+    /// <summary>Month and year without a day, for the month labels along a timeline of days.</summary>
+    public const string MonthAndYear = "MMM yyyy";
     public const string TimeOfDay = "t";
     public const string DateAndTime = "d MMM yyyy HH:mm";
 

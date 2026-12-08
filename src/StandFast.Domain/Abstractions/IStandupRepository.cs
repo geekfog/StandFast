@@ -35,7 +35,8 @@ public interface IStandupRepository
 
     Task<IReadOnlyList<Sprint>> GetSprintsAsync(Guid standupId, CancellationToken cancellationToken = default);
 
-    Task UpsertSprintAsync(Sprint sprint, CancellationToken cancellationToken = default);
+    /// <summary>Writes several of one standup's sprints in one transaction, all or none, up to the 100 the table service takes in one; a larger set is split.</summary>
+    Task UpsertSprintsAsync(IReadOnlyCollection<Sprint> sprints, CancellationToken cancellationToken = default);
 
     Task DeleteSprintAsync(Guid standupId, Guid sprintId, CancellationToken cancellationToken = default);
 }

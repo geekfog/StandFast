@@ -105,7 +105,7 @@ public sealed class SprintAvailabilityTests
     }
 
     private Task AddSprintAsync() =>
-        context.Standups.UpsertSprintAsync(new Sprint { StandupId = context.Standup.Id, Name = "Sprint 29", StartDate = SprintStart, EndDate = SprintEnd });
+        context.Standups.UpsertSprintsAsync([new Sprint { StandupId = context.Standup.Id, Name = "Sprint 29", StartDate = SprintStart, EndDate = SprintEnd }]);
 
     private Task AddHolidayAsync(DateOnly date, HolidayDuration duration) => context.Holidays.UpsertAsync(new Holiday { Date = date, Name = "Holiday", Duration = duration });
 

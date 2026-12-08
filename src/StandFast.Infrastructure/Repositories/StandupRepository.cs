@@ -137,10 +137,10 @@ public sealed class StandupRepository(ITableClientProvider tables) : IStandupRep
         return sprints;
     }
 
-    public async Task UpsertSprintAsync(Sprint sprint, CancellationToken cancellationToken = default)
+    public async Task UpsertSprintsAsync(IReadOnlyCollection<Sprint> sprints, CancellationToken cancellationToken = default)
     {
         TableClient client = await tables.GetAsync(StorageNames.Sprints, cancellationToken);
-        await client.UpsertEntityAsync(sprint.ToTableEntity(), TableUpdateMode.Replace, cancellationToken);
+        await TableTransactions.SubmitAsync(client, sprints.Select(sprint => new TableTransactionAction(TableTransactionActionType.UpsertReplace, sprint.ToTableEntity())), cancellationToken);
     }
 
     public async Task DeleteSprintAsync(Guid standupId, Guid sprintId, CancellationToken cancellationToken = default)
