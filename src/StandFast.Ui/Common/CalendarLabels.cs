@@ -1,5 +1,6 @@
 using MudBlazor;
 using StandFast.Application.Dtos;
+using StandFast.Domain.Common;
 using StandFast.Domain.Enums;
 
 namespace StandFast.Ui.Common;
@@ -12,6 +13,8 @@ public static class CalendarLabels
     public const string Sprints = "Sprints";
     public const string DaysOff = "Days off";
     public const string Settings = "Settings";
+    public const string StartDate = "Start";
+    public const string EndDate = "End";
 
     /// <summary>The organization setting that lists the reader's own card, the one with the star, first in the board sections it is turned on for.</summary>
     public const string SelfFirstOnBoard = "List the starred person first in these board sections";
@@ -25,6 +28,53 @@ public static class CalendarLabels
     public const string DaysOffIcon = Icons.Material.Filled.EventBusy;
     public const string SprintNoteIcon = Icons.Material.Filled.StickyNote2;
     public const string SettingsIcon = Icons.Material.Filled.Settings;
+
+    /// <summary>The sprint dialog's two views: the form and table, and the schedule laid out along the calendar.</summary>
+    public const string BasicView = "Basic";
+    public const string AdvancedView = "Advanced";
+    public const string BasicViewIcon = Icons.Material.Filled.ViewList;
+    public const string AdvancedViewIcon = Icons.Material.Filled.ViewTimeline;
+
+    public const string ScheduleTodayIcon = Icons.Material.Filled.Today;
+    public const string ScheduleToday = "Today";
+    public const string ScheduleSelectPrompt = "Select a sprint to move it or change its length.";
+    public const string ScheduleMove = "Move";
+    public const string ScheduleLength = "Length";
+    public const string DiscardScheduleTitle = "Discard changes";
+    public const string DiscardSchedulePrompt = "Discard the schedule changes that have not been saved?";
+
+    /// <summary>The schedule view's move and length buttons, each a number of days with its label and icon. Later sprints move along with every one.</summary>
+    public static readonly IReadOnlyList<(int Days, string Label, string Icon)> ScheduleMoves =
+    [
+        (-MeetingCalendar.DaysPerWeek, "Move a week earlier", Icons.Material.Filled.KeyboardDoubleArrowLeft),
+        (-1, "Move a day earlier", Icons.Material.Filled.ChevronLeft),
+        (1, "Move a day later", Icons.Material.Filled.ChevronRight),
+        (MeetingCalendar.DaysPerWeek, "Move a week later", Icons.Material.Filled.KeyboardDoubleArrowRight),
+    ];
+
+    public static readonly IReadOnlyList<(int Days, string Label, string Icon)> ScheduleStretches =
+    [
+        (-1, "End a day earlier", Icons.Material.Filled.Remove),
+        (1, "End a day later", Icons.Material.Filled.Add),
+    ];
+
+    /// <summary>The sprint form's offer to keep later sprints in step when a sprint's end date moves.</summary>
+    public static string MoveLaterSprints(int count, int days) =>
+        $"Also move {TheSprints(count, "later sprint")} {((decimal)Math.Abs(days)).ToDayCount()} {(days > 0 ? "later" : "earlier")}";
+
+    /// <summary>What the schedule view's moves apply to, so it is clear the sprints after the selected one go with it.</summary>
+    public static string ScheduleMoveScope(string name, int laterCount) =>
+        laterCount == 0 ? $"Moves {name}." : $"Moves {name} and {TheSprints(laterCount, "sprint")} after it.";
+
+    public static string SprintsChanged(int count) => $"{Plural(count, "sprint")} changed";
+
+    /// <summary>A sprint's length in calendar days, both ends included.</summary>
+    public static string SprintLength(DateOnly start, DateOnly end) => ((decimal)(end.DayNumber - start.DayNumber + 1)).ToDayCount();
+
+    private static string Plural(int count, string noun) => $"{count} {noun}{(count == 1 ? string.Empty : "s")}";
+
+    /// <summary>Refers to a known set of sprints: "the later sprint" for one, "the 3 later sprints" for more.</summary>
+    private static string TheSprints(int count, string noun) => count == 1 ? $"the {noun}" : $"the {Plural(count, noun)}";
 
     public static string Duration(HolidayDuration duration) => duration == HolidayDuration.HalfDay ? "Half day" : "Full day";
 

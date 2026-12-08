@@ -101,10 +101,11 @@ public sealed class InMemoryStandupRepository : IStandupRepository
     public Task<IReadOnlyList<Sprint>> GetSprintsAsync(Guid standupId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<Sprint>>([.. sprints.Where(sprint => sprint.StandupId == standupId)]);
 
-    public Task UpsertSprintAsync(Sprint sprint, CancellationToken cancellationToken = default)
+    public Task UpsertSprintsAsync(IReadOnlyCollection<Sprint> sprints, CancellationToken cancellationToken = default)
     {
-        sprints.RemoveAll(other => other.Id == sprint.Id);
-        sprints.Add(sprint);
+        HashSet<Guid> ids = [.. sprints.Select(sprint => sprint.Id)];
+        this.sprints.RemoveAll(other => ids.Contains(other.Id));
+        this.sprints.AddRange(sprints);
         return Task.CompletedTask;
     }
 

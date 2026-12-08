@@ -410,6 +410,143 @@
     text-align: center;
 }
 
+/* Sprint schedule: one row of sprints over a strip of day columns, scrolling sideways. Sizes in pixels come from the component, which places each sprint by its days. */
+.standfast-schedule {
+    --standfast-schedule-header-height: 44px;
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: var(--mud-default-borderradius);
+    overflow-x: auto;
+    overflow-anchor: none;
+}
+
+.standfast-schedule-content {
+    position: relative;
+    height: calc(var(--standfast-schedule-header-height) + 64px);
+}
+
+.standfast-schedule-axis {
+    display: flex;
+    height: 100%;
+}
+
+.standfast-schedule-day {
+    border-left: 1px solid var(--mud-palette-lines-default);
+    flex: 0 0 auto;
+    font-size: 0.75rem;
+    position: relative;
+    text-align: center;
+}
+
+.standfast-schedule-weekend {
+    background-color: var(--mud-palette-background-gray);
+}
+
+.standfast-schedule-month {
+    color: var(--mud-palette-text-secondary);
+    left: 4px;
+    position: absolute;
+    top: 2px;
+    white-space: nowrap;
+    z-index: 1;
+}
+
+.standfast-schedule-day-number {
+    color: var(--mud-palette-text-secondary);
+    left: 0;
+    position: absolute;
+    right: 0;
+    top: 22px;
+}
+
+.standfast-schedule-today {
+    border-left: 2px solid var(--mud-palette-primary);
+}
+
+.standfast-schedule-today .standfast-schedule-day-number {
+    color: var(--mud-palette-primary);
+    font-weight: 700;
+}
+
+.standfast-schedule-lane {
+    bottom: 8px;
+    left: 0;
+    position: absolute;
+    right: 0;
+    top: calc(var(--standfast-schedule-header-height) + 4px);
+}
+
+.standfast-schedule-bar,
+.standfast-schedule-ghost {
+    border-radius: var(--mud-default-borderradius);
+    bottom: 0;
+    position: absolute;
+    top: 0;
+}
+
+.standfast-schedule-bar {
+    background-color: color-mix(in srgb, var(--mud-palette-primary) 22%, var(--mud-palette-surface));
+    border: 1px solid var(--mud-palette-primary);
+    color: var(--mud-palette-text-primary);
+    cursor: pointer;
+    align-items: flex-start;
+    display: flex;
+    flex-direction: column;
+    font: inherit;
+    justify-content: center;
+    overflow: hidden;
+    padding: 0 6px;
+    text-align: left;
+}
+
+.standfast-schedule-bar:focus-visible {
+    outline: 2px solid var(--mud-palette-secondary);
+    outline-offset: 1px;
+}
+
+.standfast-schedule-bar-name,
+.standfast-schedule-bar-dates {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.standfast-schedule-bar-name {
+    font-size: 0.8125rem;
+    font-weight: 500;
+}
+
+.standfast-schedule-bar-dates {
+    color: var(--mud-palette-text-secondary);
+    font-size: 0.6875rem;
+}
+
+.standfast-schedule-bar-past {
+    background-color: var(--mud-palette-background-gray);
+    border-color: var(--mud-palette-lines-inputs);
+}
+
+.standfast-schedule-bar-changed {
+    border-style: dashed;
+    border-width: 2px;
+}
+
+.standfast-schedule-bar-selected {
+    box-shadow: 0 0 0 2px var(--mud-palette-primary);
+    z-index: 1;
+}
+
+.standfast-schedule-bar-overlap {
+    background-color: color-mix(in srgb, var(--mud-palette-error) 22%, var(--mud-palette-surface));
+    border-color: var(--mud-palette-error);
+}
+
+/* Where a changed sprint was before it moved. */
+.standfast-schedule-ghost {
+    border: 1px dashed var(--mud-palette-text-disabled);
+    pointer-events: none;
+}
+
 /* Org chart outline. A nested list is indented so its connector runs down from the center of the supervisor's small avatar, and each person hangs off it at their own row's center. */
 .standfast-org-tree,
 .standfast-org-tree ul {

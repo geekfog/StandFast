@@ -56,13 +56,29 @@ public sealed class CalendarRepositoryTests : IClassFixture<AzuriteTableFixture>
     {
         Standup standup = new() { Name = "Sprinting", CreatedUtc = DateTimeOffset.UtcNow };
         await fixture.Standups.UpsertAsync(standup);
-        await fixture.Standups.UpsertSprintAsync(new Sprint { StandupId = standup.Id, Name = "Sprint 29", StartDate = Monday, EndDate = Monday.AddDays(11), CreatedUtc = DateTimeOffset.UtcNow });
+        await fixture.Standups.UpsertSprintsAsync([new Sprint { StandupId = standup.Id, Name = "Sprint 29", StartDate = Monday, EndDate = Monday.AddDays(11), CreatedUtc = DateTimeOffset.UtcNow }]);
 
         Assert.Single(await fixture.Standups.GetSprintsAsync(standup.Id));
 
         await fixture.Standups.DeleteAsync(standup.Id);
 
         Assert.Empty(await fixture.Standups.GetSprintsAsync(standup.Id));
+    }
+
+    [AzuriteFact]
+    public async Task SprintsSavedTogether_AllRoundTrip_AndReplaceWhatWasStored()
+    {
+        Guid standupId = Guid.CreateVersion7();
+        Sprint first = new() { StandupId = standupId, Name = "Sprint 28", StartDate = Monday, EndDate = Monday.AddDays(11), CreatedUtc = DateTimeOffset.UtcNow };
+        Sprint second = new() { StandupId = standupId, Name = "Sprint 29", StartDate = Monday.AddDays(14), EndDate = Monday.AddDays(25), CreatedUtc = DateTimeOffset.UtcNow };
+        await fixture.Standups.UpsertSprintsAsync([first, second]);
+
+        second.StartDate = Monday.AddDays(21);
+        second.EndDate = Monday.AddDays(32);
+        await fixture.Standups.UpsertSprintsAsync([second]);
+
+        IReadOnlyList<Sprint> stored = await fixture.Standups.GetSprintsAsync(standupId);
+        Assert.Equal([(Monday, Monday.AddDays(11)), (Monday.AddDays(21), Monday.AddDays(32))], stored.OrderBy(sprint => sprint.StartDate).Select(sprint => (sprint.StartDate, sprint.EndDate)));
     }
 
     private async Task<PersonDayOff> AddDayOffAsync(Guid personId, DateOnly start, DateOnly end)

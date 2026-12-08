@@ -11,7 +11,7 @@
         <MudForm @ref="form" Model="edit" Validation="@FluentValidationAdapter.ForField(Validator)">
             <MudGrid Spacing="3" Class="mb-3">
                 <MudItem xs="12" sm="5">
-                    <MudDateRangePicker DateRange="@Dates" DateRangeChanged="OnDatesChanged" Label="Dates" DateFormat="@UiFormats.ShortDate" Variant="Variant.Outlined" />
+                    <DateRangeFields @bind-Start="edit.StartDate" @bind-Start:after="ClearSaveError" @bind-End="edit.EndDate" @bind-End:after="ClearSaveError" />
                 </MudItem>
                 <MudItem xs="12" sm="4">
                     <MudTextField @bind-Value="edit.Note" For="@(() => edit.Note)" Label="Note" Placeholder="Optional" Variant="Variant.Outlined" />
@@ -59,6 +59,10 @@
     private DayOffEditDto edit = new();
     private bool isLoading = true;
     private bool isSaving;
+
+    /// <summary>Set when the form has been refilled, so its messages are cleared once the new values are on screen.</summary>
+    private bool clearValidation;
+
     private string? saveError;
 
     [CascadingParameter]
@@ -71,8 +75,6 @@
     [Parameter]
     [EditorRequired]
     public string PersonName { get; set; } = string.Empty;
-
-    private MudBlazor.DateRange Dates => new(edit.StartDate.ToPickerDate(), edit.EndDate.ToPickerDate());
 
     protected override async Task OnInitializedAsync()
     {
@@ -87,23 +89,36 @@
         isLoading = false;
     }
 
-    private void OnDatesChanged(MudBlazor.DateRange? dates)
+    private void ClearSaveError() => saveError = null;
+
+    /// <summary>Untouches the fields before the new values arrive, so an emptied field is not checked until the next Add or Save.</summary>
+    private void RefillForm()
     {
-        edit.StartDate = dates?.Start.FromPickerDate();
-        edit.EndDate = dates?.End.FromPickerDate();
-        saveError = null;
+        form?.ResetTouched();
+        clearValidation = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (clearValidation)
+        {
+            clearValidation = false;
+            await form.ClearValidationAsync();
+        }
     }
 
     private void StartNew()
     {
         edit = new DayOffEditDto { PersonId = PersonId };
         saveError = null;
+        RefillForm();
     }
 
     private void StartEdit(DayOffDto dayOff)
     {
         edit = dayOff.ToEditDto();
         saveError = null;
+        RefillForm();
     }
 
     private async Task SaveAsync()

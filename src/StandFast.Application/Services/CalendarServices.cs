@@ -2,6 +2,7 @@ using FluentValidation;
 using StandFast.Application.Auditing;
 using StandFast.Application.Dtos;
 using StandFast.Application.Mapping;
+using StandFast.Application.Scheduling;
 using StandFast.Application.Validation;
 using StandFast.Domain.Abstractions;
 using StandFast.Domain.Common;
@@ -25,8 +26,17 @@ public interface ISprintService
     /// <summary>One standup's sprints, latest first.</summary>
     Task<IReadOnlyList<SprintDto>> GetForStandupAsync(Guid standupId, CancellationToken cancellationToken = default);
 
-    /// <summary>Refused when the dates overlap another of the standup's sprints.</summary>
-    Task<Guid> SaveAsync(SprintEditDto sprint, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Refused when the dates overlap another of the standup's sprints. With <paramref name="moveLaterSprints"/> set on a stored sprint, every sprint
+    /// after it moves by as many days as its end moved, and all of them are saved together.
+    /// </summary>
+    Task<Guid> SaveAsync(SprintEditDto sprint, bool moveLaterSprints = false, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Saves new dates for several of one standup's sprints together. Refused, with nothing saved, when any of them would end before it starts, overlap
+    /// another sprint, or is no longer stored.
+    /// </summary>
+    Task SaveDatesAsync(Guid standupId, IReadOnlyList<SprintDatesDto> dates, CancellationToken cancellationToken = default);
 
     Task DeleteAsync(Guid standupId, Guid sprintId, CancellationToken cancellationToken = default);
 }
@@ -88,25 +98,63 @@ public sealed class SprintService(IStandupRepository standups, IClock clock, IVa
     public async Task<IReadOnlyList<SprintDto>> GetForStandupAsync(Guid standupId, CancellationToken cancellationToken = default) =>
         [.. (await standups.GetSprintsAsync(standupId, cancellationToken)).OrderByDescending(sprint => sprint.StartDate).Select(sprint => sprint.ToDto())];
 
-    public async Task<Guid> SaveAsync(SprintEditDto sprint, CancellationToken cancellationToken = default)
+    public async Task<Guid> SaveAsync(SprintEditDto sprint, bool moveLaterSprints = false, CancellationToken cancellationToken = default)
     {
         await validator.ValidateAndThrowAsync(sprint, cancellationToken);
 
         IReadOnlyList<Sprint> stored = await standups.GetSprintsAsync(sprint.StandupId, cancellationToken);
-        if (stored.FirstOrDefault(other => other.Id != sprint.Id && other.Dates.Overlaps(sprint.ToDateRange())) is { } overlapped)
-        {
-            throw ValidationMessages.Failure(nameof(SprintEditDto.StartDate), ValidationMessages.SprintOverlap(overlapped.Name));
-        }
-
+        IReadOnlyList<SprintDto> before = [.. stored.Select(other => other.ToDto())];
         Sprint? existing = stored.FirstOrDefault(other => other.Id == sprint.Id);
         Sprint entity = existing ?? new Sprint { CreatedUtc = clock.UtcNow };
+        DateRange dates = sprint.ToDateRange();
+
+        IReadOnlyList<SprintDto> after = existing is not null && moveLaterSprints
+            ? SprintSchedule.Move(before, existing.Id, dates)
+            : [.. before.Where(other => other.Id != entity.Id), new SprintDto(entity.Id, sprint.StandupId, sprint.Name, dates.Start, dates.End, sprint.Note)];
+        IReadOnlyList<SprintDto> movedLater = [.. SprintSchedule.Changed(before, after).Where(other => other.Id != entity.Id)];
+
+        if (SprintSchedule.FirstOverlap(after, new HashSet<Guid>([entity.Id, .. movedLater.Select(other => other.Id)])) is { } overlap)
+        {
+            throw ValidationMessages.Failure(nameof(SprintEditDto.StartDate), overlap.Changed.Id == entity.Id
+                ? ValidationMessages.SprintOverlap(overlap.Other.Name)
+                : ValidationMessages.SprintsOverlap(overlap.Changed.Name, overlap.Other.Name));
+        }
+
         sprint.ApplyTo(entity);
         entity.ModifiedUtc = existing is null ? null : clock.UtcNow;
 
-        await standups.UpsertSprintAsync(entity, cancellationToken);
-        audit.Record(existing is null ? AuditEvents.SprintCreated : AuditEvents.SprintUpdated, AuditTargetType, entity.Id.ToString(), entity.Name);
+        await SaveTogetherAsync([(entity, existing is null ? AuditEvents.SprintCreated : AuditEvents.SprintUpdated), .. WithDates(stored, movedLater)], cancellationToken);
 
         return entity.Id;
+    }
+
+    public async Task SaveDatesAsync(Guid standupId, IReadOnlyList<SprintDatesDto> dates, CancellationToken cancellationToken = default)
+    {
+        IReadOnlyList<Sprint> stored = await standups.GetSprintsAsync(standupId, cancellationToken);
+        IReadOnlyList<SprintDto> before = [.. stored.Select(sprint => sprint.ToDto())];
+        Dictionary<Guid, SprintDatesDto> datesById = dates.ToDictionary(change => change.Id);
+
+        if (datesById.Keys.Any(id => before.All(sprint => sprint.Id != id)))
+        {
+            throw ValidationMessages.Failure(nameof(SprintDatesDto.Id), ValidationMessages.SprintNotFound);
+        }
+
+        IReadOnlyList<SprintDto> after = [.. before.Select(sprint => datesById.TryGetValue(sprint.Id, out SprintDatesDto? change)
+            ? sprint with { StartDate = change.StartDate, EndDate = change.EndDate }
+            : sprint)];
+        IReadOnlyList<SprintDto> changed = SprintSchedule.Changed(before, after);
+
+        if (changed.FirstOrDefault(sprint => !sprint.Dates.IsValid) is { } backwards)
+        {
+            throw ValidationMessages.Failure(nameof(SprintDatesDto.EndDate), ValidationMessages.SprintEndsBeforeStart(backwards.Name));
+        }
+
+        if (SprintSchedule.FirstOverlap(after, new HashSet<Guid>(changed.Select(sprint => sprint.Id))) is { } overlap)
+        {
+            throw ValidationMessages.Failure(nameof(SprintDatesDto.StartDate), ValidationMessages.SprintsOverlap(overlap.Changed.Name, overlap.Other.Name));
+        }
+
+        await SaveTogetherAsync([.. WithDates(stored, changed)], cancellationToken);
     }
 
     public async Task DeleteAsync(Guid standupId, Guid sprintId, CancellationToken cancellationToken = default)
@@ -118,6 +166,35 @@ public sealed class SprintService(IStandupRepository standups, IClock clock, IVa
 
         await standups.DeleteSprintAsync(standupId, sprintId, cancellationToken);
         audit.Record(AuditEvents.SprintDeleted, AuditTargetType, sprintId.ToString(), existing.Name);
+    }
+
+    /// <summary>The stored sprints matching <paramref name="moved"/>, given the moved dates, each to be recorded as updated.</summary>
+    private IEnumerable<(Sprint Sprint, string AuditEvent)> WithDates(IReadOnlyList<Sprint> stored, IEnumerable<SprintDto> moved)
+    {
+        foreach (SprintDto change in moved)
+        {
+            Sprint sprint = stored.Single(other => other.Id == change.Id);
+            sprint.StartDate = change.StartDate;
+            sprint.EndDate = change.EndDate;
+            sprint.ModifiedUtc = clock.UtcNow;
+
+            yield return (sprint, AuditEvents.SprintUpdated);
+        }
+    }
+
+    private async Task SaveTogetherAsync(IReadOnlyList<(Sprint Sprint, string AuditEvent)> writes, CancellationToken cancellationToken)
+    {
+        if (writes.Count == 0)
+        {
+            return;
+        }
+
+        await standups.UpsertSprintsAsync([.. writes.Select(write => write.Sprint)], cancellationToken);
+
+        foreach ((Sprint sprint, string auditEvent) in writes)
+        {
+            audit.Record(auditEvent, AuditTargetType, sprint.Id.ToString(), $"{sprint.Name}: {MeetingCalendar.ToRouteValue(sprint.StartDate)} to {MeetingCalendar.ToRouteValue(sprint.EndDate)}");
+        }
     }
 }
 

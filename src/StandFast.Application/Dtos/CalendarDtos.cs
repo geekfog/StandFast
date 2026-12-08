@@ -1,3 +1,4 @@
+using StandFast.Domain.Common;
 using StandFast.Domain.Enums;
 
 namespace StandFast.Application.Dtos;
@@ -24,7 +25,13 @@ public sealed class HolidayEditDto
     public HolidayDuration Duration { get; set; } = HolidayDuration.FullDay;
 }
 
-public sealed record SprintDto(Guid Id, Guid StandupId, string Name, DateOnly StartDate, DateOnly EndDate, string? Note);
+public sealed record SprintDto(Guid Id, Guid StandupId, string Name, DateOnly StartDate, DateOnly EndDate, string? Note)
+{
+    public DateRange Dates => new(StartDate, EndDate);
+}
+
+/// <summary>New dates for one stored sprint, as the schedule view saves them. Saved together with the rest of a schedule's changes.</summary>
+public sealed record SprintDatesDto(Guid Id, DateOnly StartDate, DateOnly EndDate);
 
 /// <summary>Create/update input for one standup's sprint. <see cref="Id"/> is null when creating.</summary>
 public sealed class SprintEditDto : IDateRangeEdit

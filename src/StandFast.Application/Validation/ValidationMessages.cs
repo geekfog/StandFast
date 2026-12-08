@@ -34,6 +34,12 @@ public static class ValidationMessages
 
     public static string SprintOverlap(string existingName) => $"Sprints cannot overlap, and these dates overlap {existingName}.";
 
+    public static string SprintsOverlap(string movedName, string otherName) => $"Sprints cannot overlap, and {movedName} would overlap {otherName}.";
+
+    public static string SprintEndsBeforeStart(string name) => $"{name} cannot end before it starts.";
+
+    public const string SprintNotFound = "A sprint being moved has been removed since the schedule was opened. Open Sprints again to see the current schedule.";
+
     public static string TaskStateTitleTaken(string existingTitle) => $"{existingTitle} is already a task state.";
 
     public static string TaskStateInUse(string title) => $"{title} cannot be removed while a task is in it. Move those tasks to another state first.";

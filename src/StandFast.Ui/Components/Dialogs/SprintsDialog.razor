@@ -1,4 +1,5 @@
 @using StandFast.Application.Mapping
+@using StandFast.Application.Scheduling
 @inject ISprintService SprintService
 @inject IDialogService DialogService
 @inject FluentValidation.IValidator<SprintEditDto> Validator
@@ -8,60 +9,86 @@
 
 <MudDialog>
     <TitleContent>
-        <MudText Typo="Typo.h6">@CalendarLabels.Sprints for @StandupName</MudText>
+        <div class="d-flex align-center gap-2">
+            <MudText Typo="Typo.h6">@CalendarLabels.Sprints for @StandupName</MudText>
+            <MudSpacer />
+            <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@(isAdvanced ? CalendarLabels.BasicViewIcon : CalendarLabels.AdvancedViewIcon)" OnClick="ToggleViewAsync">
+                @(isAdvanced ? CalendarLabels.BasicView : CalendarLabels.AdvancedView)
+            </MudButton>
+        </div>
     </TitleContent>
     <DialogContent>
-        <MudForm @ref="form" Model="edit" Validation="@FluentValidationAdapter.ForField(Validator)">
-            <MudGrid Spacing="3" Class="mb-3">
-                <MudItem xs="12" sm="4">
-                    <MudTextField @bind-Value="edit.Name" For="@(() => edit.Name)" Label="Name" Placeholder="Sprint 29" Variant="Variant.Outlined" />
-                </MudItem>
-                <MudItem xs="12" sm="8">
-                    <MudDateRangePicker DateRange="@Dates" DateRangeChanged="OnDatesChanged" Label="Dates" DateFormat="@UiFormats.ShortDate" Variant="Variant.Outlined" />
-                </MudItem>
-                <MudItem xs="12" sm="9">
-                    <MudTextField @bind-Value="edit.Note" For="@(() => edit.Note)" Label="Note" Placeholder="Optional, shown on the board" Variant="Variant.Outlined" />
-                </MudItem>
-                <MudItem xs="12" sm="3" Class="d-flex align-center gap-1">
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="isSaving" OnClick="SaveAsync">@(edit.Id is null ? "Add" : "Save")</MudButton>
-                    @if (edit.Id is not null)
-                    {
-                        <MudButton OnClick="StartNew">Cancel</MudButton>
-                    }
-                </MudItem>
-            </MudGrid>
-        </MudForm>
-
-        @if (saveError is not null)
+        @if (isAdvanced)
         {
-            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@saveError</MudAlert>
+            @if (!hasLoaded)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+            }
+            else
+            {
+                <SprintScheduleEditor @ref="scheduleEditor" StandupId="StandupId" Sprints="sprints" Today="today" OnSaved="ReloadAsync" />
+            }
         }
+        else
+        {
+            <MudForm @ref="form" Model="edit" Validation="@FluentValidationAdapter.ForField(Validator)">
+                <MudGrid Spacing="3" Class="mb-3">
+                    <MudItem xs="12" sm="4">
+                        <MudTextField @bind-Value="edit.Name" For="@(() => edit.Name)" Label="Name" Placeholder="Sprint 29" Variant="Variant.Outlined" />
+                    </MudItem>
+                    <MudItem xs="12" sm="8">
+                        <DateRangeFields @bind-Start="edit.StartDate" @bind-Start:after="ClearSaveError" @bind-End="edit.EndDate" @bind-End:after="ClearSaveError" />
+                    </MudItem>
+                    <MudItem xs="12" sm="9">
+                        <MudTextField @bind-Value="edit.Note" For="@(() => edit.Note)" Label="Note" Placeholder="Optional, shown on the board" Variant="Variant.Outlined" />
+                    </MudItem>
+                    <MudItem xs="12" sm="3" Class="d-flex align-center gap-1">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="isSaving" OnClick="SaveAsync">@(edit.Id is null ? "Add" : "Save")</MudButton>
+                        @if (edit.Id is not null)
+                        {
+                            <MudButton OnClick="StartNew">Cancel</MudButton>
+                        }
+                    </MudItem>
+                    @if (LaterSprintCount > 0 && EndDaysMoved != 0)
+                    {
+                        <MudItem xs="12">
+                            <MudCheckBox @bind-Value="moveLaterSprints" Color="Color.Primary" Label="@CalendarLabels.MoveLaterSprints(LaterSprintCount, EndDaysMoved)" />
+                        </MudItem>
+                    }
+                </MudGrid>
+            </MudForm>
 
-        <div class="d-flex justify-end">
-            <MudSwitch @bind-Value="showPast" Color="Color.Primary" Label="Show past" />
-        </div>
+            @if (saveError is not null)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@saveError</MudAlert>
+            }
 
-        <MudTable Items="ShownSprints" Hover="true" Dense="true" Loading="isLoading" Elevation="0">
-            <HeaderContent>
-                <MudTh>Name</MudTh>
-                <MudTh>Dates</MudTh>
-                <MudTh>Note</MudTh>
-                <MudTh Style="width: 7rem;"></MudTh>
-            </HeaderContent>
-            <RowTemplate>
-                <MudTd DataLabel="Name">@context.Name</MudTd>
-                <MudTd DataLabel="Dates">@CalendarLabels.Range(context.StartDate, context.EndDate)</MudTd>
-                <MudTd DataLabel="Note">@context.Note</MudTd>
-                <MudTd>
-                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" OnClick="@(() => StartEdit(context))" aria-label="@($"Edit {context.Name}")" />
-                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" OnClick="@(() => DeleteAsync(context))" aria-label="@($"Delete {context.Name}")" />
-                </MudTd>
-            </RowTemplate>
-            <NoRecordsContent>@(sprints.Count == 0 ? "No sprints recorded for this standup yet." : "No sprints from today on. Turn on Show past to list earlier ones.")</NoRecordsContent>
-        </MudTable>
+            <div class="d-flex justify-end">
+                <MudSwitch @bind-Value="showPast" Color="Color.Primary" Label="Show past" />
+            </div>
+
+            <MudTable Items="ShownSprints" Hover="true" Dense="true" Loading="isLoading" Elevation="0">
+                <HeaderContent>
+                    <MudTh>Name</MudTh>
+                    <MudTh>Dates</MudTh>
+                    <MudTh>Note</MudTh>
+                    <MudTh Style="width: 7rem;"></MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Name">@context.Name</MudTd>
+                    <MudTd DataLabel="Dates">@CalendarLabels.Range(context.StartDate, context.EndDate)</MudTd>
+                    <MudTd DataLabel="Note">@context.Note</MudTd>
+                    <MudTd>
+                        <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" OnClick="@(() => StartEdit(context))" aria-label="@($"Edit {context.Name}")" />
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" OnClick="@(() => DeleteAsync(context))" aria-label="@($"Delete {context.Name}")" />
+                    </MudTd>
+                </RowTemplate>
+                <NoRecordsContent>@(sprints.Count == 0 ? "No sprints recorded for this standup yet." : "No sprints from today on. Turn on Show past to list earlier ones.")</NoRecordsContent>
+            </MudTable>
+        }
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Close">Close</MudButton>
+        <MudButton OnClick="CloseAsync">Close</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -70,8 +97,15 @@
     private IReadOnlyList<SprintDto> sprints = [];
     private SprintEditDto edit = new();
     private bool isLoading = true;
+    private bool hasLoaded;
     private bool isSaving;
+
+    /// <summary>Set when the form has been refilled, so its messages are cleared once the new values are on screen.</summary>
+    private bool clearValidation;
     private bool showPast;
+    private bool isAdvanced;
+    private bool moveLaterSprints = true;
+    private SprintScheduleEditor? scheduleEditor;
     private DateOnly today;
 
     /// <summary>Set when saving was refused, including for an overlap with another sprint, which only the stored sprints can show.</summary>
@@ -90,7 +124,14 @@
 
     private IEnumerable<SprintDto> ShownSprints => showPast ? sprints : sprints.Where(sprint => sprint.EndDate >= today);
 
-    private MudBlazor.DateRange Dates => new(edit.StartDate.ToPickerDate(), edit.EndDate.ToPickerDate());
+    /// <summary>The stored sprint being edited, or null while adding one.</summary>
+    private SprintDto? Editing => sprints.FirstOrDefault(sprint => sprint.Id == edit.Id);
+
+    /// <summary>Sprints after the one being edited, which move with it when its end date moves and the form's offer is accepted.</summary>
+    private int LaterSprintCount => Editing is { } editing ? SprintSchedule.Later(sprints, editing.Id).Count() : 0;
+
+    /// <summary>Days the edited sprint's end date has moved from what is stored, later when positive.</summary>
+    private int EndDaysMoved => Editing is { } editing && edit.EndDate is { } end ? end.DayNumber - editing.EndDate.DayNumber : 0;
 
     protected override async Task OnInitializedAsync()
     {
@@ -104,25 +145,41 @@
         isLoading = true;
         sprints = await SprintService.GetForStandupAsync(StandupId);
         isLoading = false;
+        hasLoaded = true;
     }
 
-    private void OnDatesChanged(MudBlazor.DateRange? dates)
+    private void ClearSaveError() => saveError = null;
+
+    /// <summary>Untouches the fields before the new values arrive, so an emptied field is not checked until the next Add or Save.</summary>
+    private void RefillForm()
     {
-        edit.StartDate = dates?.Start.FromPickerDate();
-        edit.EndDate = dates?.End.FromPickerDate();
-        saveError = null;
+        form?.ResetTouched();
+        clearValidation = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (clearValidation && !isAdvanced)
+        {
+            clearValidation = false;
+            await form.ClearValidationAsync();
+        }
     }
 
     private void StartNew()
     {
         edit = new SprintEditDto { StandupId = StandupId };
+        moveLaterSprints = true;
         saveError = null;
+        RefillForm();
     }
 
     private void StartEdit(SprintDto sprint)
     {
         edit = sprint.ToEditDto();
+        moveLaterSprints = true;
         saveError = null;
+        RefillForm();
     }
 
     private async Task SaveAsync()
@@ -137,7 +194,7 @@
 
         try
         {
-            await SprintService.SaveAsync(edit);
+            await SprintService.SaveAsync(edit, moveLaterSprints && EndDaysMoved != 0);
             StartNew();
             await ReloadAsync();
         }
@@ -162,5 +219,26 @@
         }
     }
 
-    private void Close() => Dialog.Close(DialogResult.Ok(true));
+    private async Task ToggleViewAsync()
+    {
+        if (await ConfirmDiscardAsync())
+        {
+            isAdvanced = !isAdvanced;
+            StartNew();
+            await Dialog.SetOptionsAsync(isAdvanced ? DialogSizes.Schedule : DialogSizes.Wide);
+        }
+    }
+
+    private async Task CloseAsync()
+    {
+        if (await ConfirmDiscardAsync())
+        {
+            Dialog.Close(DialogResult.Ok(true));
+        }
+    }
+
+    /// <summary>True when there are no unsaved schedule changes, or the reader agrees to lose them.</summary>
+    private async Task<bool> ConfirmDiscardAsync() =>
+        !isAdvanced || scheduleEditor?.HasChanges != true
+        || await DialogService.ShowMessageBoxAsync(CalendarLabels.DiscardScheduleTitle, CalendarLabels.DiscardSchedulePrompt, yesText: "Discard", cancelText: "Keep editing") == true;
 }

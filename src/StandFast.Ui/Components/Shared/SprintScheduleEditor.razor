@@ -1,0 +1,304 @@
+@using StandFast.Application.Scheduling
+@using StandFast.Application.Validation
+@implements IAsyncDisposable
+@inject ISprintService SprintService
+@inject IJSRuntime JS
+
+<div class="d-flex flex-wrap align-center gap-2 mb-1">
+    @if (Selected is { } selected)
+    {
+        <MudText Typo="Typo.subtitle1">@selected.Name</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary">@CalendarLabels.Range(selected.StartDate, selected.EndDate) · @CalendarLabels.SprintLength(selected.StartDate, selected.EndDate)</MudText>
+    }
+    else
+    {
+        <MudText Typo="Typo.body2">@CalendarLabels.ScheduleSelectPrompt</MudText>
+    }
+    <MudSpacer />
+    <MudButton Size="Size.Small" StartIcon="@CalendarLabels.ScheduleTodayIcon" OnClick="ScrollToTodayAsync">@CalendarLabels.ScheduleToday</MudButton>
+</div>
+
+<div class="d-flex flex-wrap align-center gap-1 mb-2">
+    <MudText Typo="Typo.caption" Class="mr-1">@CalendarLabels.ScheduleMove</MudText>
+    @foreach ((int days, string label, string icon) in CalendarLabels.ScheduleMoves)
+    {
+        <MudTooltip Text="@label">
+            <MudIconButton Icon="@icon" Size="Size.Small" Variant="Variant.Outlined" Disabled="@(Selected is null || isSaving)" OnClick="@(() => Apply(SprintSchedule.Shift, days))" aria-label="@label" />
+        </MudTooltip>
+    }
+    <MudText Typo="Typo.caption" Class="ml-4 mr-1">@CalendarLabels.ScheduleLength</MudText>
+    @foreach ((int days, string label, string icon) in CalendarLabels.ScheduleStretches)
+    {
+        <MudTooltip Text="@label">
+            <MudIconButton Icon="@icon" Size="Size.Small" Variant="Variant.Outlined" Disabled="@(!CanStretch(days) || isSaving)" OnClick="@(() => Apply(SprintSchedule.Stretch, days))" aria-label="@label" />
+        </MudTooltip>
+    }
+    @if (Selected is { } scoped)
+    {
+        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="ml-4">@CalendarLabels.ScheduleMoveScope(scoped.Name, SprintSchedule.Later(pending, scoped.Id).Count())</MudText>
+    }
+</div>
+
+<div @ref="scroller" class="standfast-schedule" data-day-width="@DayWidth" data-axis-start="@axisStart.DayNumber" data-today-offset="@OffsetOf(Today)"
+     data-load-threshold="@(LoadThresholdDays * DayWidth)" data-has-earlier="@(HasEarlier ? "true" : "false")">
+    <div class="standfast-schedule-content" style="width: @(AxisDays * DayWidth)px;">
+        <SprintScheduleAxis Start="axisStart" Days="AxisDays" Today="Today" DayWidth="DayWidth" />
+        <div class="standfast-schedule-lane">
+            @foreach (SprintDto original in ShownChanges)
+            {
+                <div @key="@($"ghost-{original.Id}")" class="standfast-schedule-ghost" style="@BarStyle(original)" aria-hidden="true"></div>
+            }
+            @foreach (SprintDto sprint in Shown(pending))
+            {
+                <button @key="sprint.Id" type="button" class="@BarClass(sprint)" style="@BarStyle(sprint)" aria-pressed="@(sprint.Id == selectedId ? "true" : "false")"
+                        title="@($"{sprint.Name}: {CalendarLabels.Range(sprint.StartDate, sprint.EndDate)}")" @onclick="@(() => selectedId = sprint.Id)">
+                    <span class="standfast-schedule-bar-name">@sprint.Name</span>
+                    <span class="standfast-schedule-bar-dates">@CalendarLabels.Range(sprint.StartDate, sprint.EndDate)</span>
+                </button>
+            }
+        </div>
+    </div>
+</div>
+
+@if (overlap is not null)
+{
+    <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@ValidationMessages.SprintsOverlap(overlap.Changed.Name, overlap.Other.Name)</MudAlert>
+}
+@if (saveError is not null)
+{
+    <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@saveError</MudAlert>
+}
+
+<div class="d-flex align-center justify-end gap-2 mt-3">
+    @if (HasChanges)
+    {
+        <MudText Typo="Typo.body2" Color="Color.Secondary">@CalendarLabels.SprintsChanged(changes.Count)</MudText>
+    }
+    <MudButton Disabled="@(!HasChanges || isSaving)" OnClick="Discard">Discard</MudButton>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!HasChanges || overlap is not null || isSaving)" OnClick="SaveAsync">Save</MudButton>
+</div>
+
+@code {
+    private const string ModulePath = "./js/sprint-schedule.js";
+    private const string AttachFunction = "attach";
+    private const string DetachFunction = "detach";
+    private const string ScrollToTodayFunction = "scrollToToday";
+
+    /// <summary>Width of one day on the schedule. A two-week sprint is then wide enough to carry its name and dates.</summary>
+    private const int DayWidth = 28;
+
+    /// <summary>Days added before the view's first day each time it nears that edge, and held ready before today when the view opens.</summary>
+    private const int EarlierDaysPerLoad = 28;
+
+    /// <summary>How close to the first day, in days, the view may scroll before the next earlier days are asked for.</summary>
+    private const int LoadThresholdDays = 7;
+
+    /// <summary>Days shown after the last sprint ends, so it can be moved or lengthened into open calendar.</summary>
+    private const int TrailingDays = 28;
+
+    /// <summary>Room taken off a bar's width, so two sprints on neighboring days still read as separate bars.</summary>
+    private const int BarGap = 2;
+
+    private ElementReference scroller;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<SprintScheduleEditor>? selfReference;
+    private IReadOnlyList<SprintDto>? loaded;
+    private IReadOnlyList<SprintDto> original = [];
+    private IReadOnlyList<SprintDto> pending = [];
+    private IReadOnlyList<SprintDto> changes = [];
+    private HashSet<Guid> changedIds = [];
+    private SprintOverlap? overlap;
+    private DateOnly axisStart;
+    private Guid? selectedId;
+    private bool isSaving;
+    private string? saveError;
+
+    [Parameter]
+    [EditorRequired]
+    public Guid StandupId { get; set; }
+
+    /// <summary>The standup's stored sprints, in any order. A new list starts the schedule over from it.</summary>
+    [Parameter]
+    [EditorRequired]
+    public IReadOnlyList<SprintDto> Sprints { get; set; } = [];
+
+    [Parameter]
+    [EditorRequired]
+    public DateOnly Today { get; set; }
+
+    /// <summary>Raised after the changes are saved, so the owner can reload the sprints.</summary>
+    [Parameter]
+    public EventCallback OnSaved { get; set; }
+
+    /// <summary>True while the schedule holds moves that have not been saved.</summary>
+    public bool HasChanges => changes.Count > 0;
+
+    private SprintDto? Selected => pending.FirstOrDefault(sprint => sprint.Id == selectedId);
+
+    private bool HasEarlier => original.Concat(pending).Any(sprint => sprint.StartDate < axisStart);
+
+    private int AxisDays
+    {
+        get
+        {
+            DateOnly lastEnd = original.Concat(pending).Select(sprint => sprint.EndDate).Append(Today).Max();
+            return lastEnd.AddDays(TrailingDays).DayNumber - axisStart.DayNumber + 1;
+        }
+    }
+
+    /// <summary>The original place of each changed sprint, drawn as an outline behind it.</summary>
+    private IEnumerable<SprintDto> ShownChanges => Shown(original.Where(sprint => changedIds.Contains(sprint.Id)));
+
+    protected override void OnInitialized() => axisStart = Today.AddDays(-EarlierDaysPerLoad);
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(loaded, Sprints))
+        {
+            return;
+        }
+
+        loaded = Sprints;
+        original = [.. Sprints.OrderBy(sprint => sprint.StartDate)];
+        selectedId = original.Any(sprint => sprint.Id == selectedId)
+            ? selectedId
+            : (original.FirstOrDefault(sprint => sprint.EndDate >= Today) ?? original.LastOrDefault())?.Id;
+        Discard();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        module = await JS.InvokeAsync<IJSObjectReference>("import", ModulePath);
+        selfReference = DotNetObjectReference.Create(this);
+        await module.InvokeVoidAsync(AttachFunction, scroller, selfReference, nameof(LoadEarlierAsync));
+    }
+
+    /// <summary>Called by the browser as the view nears its first day. Returns false when no sprint starts before that day, so nothing was added.</summary>
+    [JSInvokable]
+    public async Task<bool> LoadEarlierAsync()
+    {
+        if (!HasEarlier)
+        {
+            return false;
+        }
+
+        axisStart = axisStart.AddDays(-EarlierDaysPerLoad);
+        await InvokeAsync(StateHasChanged);
+        return true;
+    }
+
+    /// <summary>Puts back every sprint's stored dates.</summary>
+    public void Discard() => SetPending(original);
+
+    /// <summary>Sprints that reach the view's first day or later; earlier ones are drawn once the view scrolls back to them.</summary>
+    private IEnumerable<SprintDto> Shown(IEnumerable<SprintDto> sprints) => sprints.Where(sprint => sprint.EndDate >= axisStart);
+
+    private void Apply(Func<IEnumerable<SprintDto>, Guid, int, IReadOnlyList<SprintDto>> change, int days)
+    {
+        if (selectedId is not { } id)
+        {
+            return;
+        }
+
+        SetPending(change(pending, id, days));
+    }
+
+    private void SetPending(IReadOnlyList<SprintDto> schedule)
+    {
+        pending = schedule;
+        changes = SprintSchedule.Changed(original, pending);
+        changedIds = [.. changes.Select(sprint => sprint.Id)];
+        overlap = SprintSchedule.FirstOverlap(pending, changedIds);
+        saveError = null;
+    }
+
+    private bool CanStretch(int days) => Selected is { } selected && selected.EndDate.AddDays(days) >= selected.StartDate;
+
+    private int OffsetOf(DateOnly date) => (date.DayNumber - axisStart.DayNumber) * DayWidth;
+
+    /// <summary>Places a bar over its days. A sprint that starts before the view's first day is cut off at that day.</summary>
+    private string BarStyle(SprintDto sprint)
+    {
+        DateOnly start = sprint.StartDate < axisStart ? axisStart : sprint.StartDate;
+        return $"left: {OffsetOf(start)}px; width: {((sprint.EndDate.DayNumber - start.DayNumber + 1) * DayWidth) - BarGap}px;";
+    }
+
+    private string BarClass(SprintDto sprint)
+    {
+        List<string> classes = ["standfast-schedule-bar"];
+
+        if (sprint.Id == selectedId)
+        {
+            classes.Add("standfast-schedule-bar-selected");
+        }
+
+        if (changedIds.Contains(sprint.Id))
+        {
+            classes.Add("standfast-schedule-bar-changed");
+        }
+
+        if (overlap is not null && (overlap.Changed.Id == sprint.Id || overlap.Other.Id == sprint.Id))
+        {
+            classes.Add("standfast-schedule-bar-overlap");
+        }
+
+        if (sprint.EndDate < Today)
+        {
+            classes.Add("standfast-schedule-bar-past");
+        }
+
+        return string.Join(' ', classes);
+    }
+
+    private async Task ScrollToTodayAsync()
+    {
+        if (module is not null)
+        {
+            await module.InvokeVoidAsync(ScrollToTodayFunction, scroller);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        isSaving = true;
+        saveError = null;
+
+        try
+        {
+            await SprintService.SaveDatesAsync(StandupId, [.. changes.Select(sprint => new SprintDatesDto(sprint.Id, sprint.StartDate, sprint.EndDate))]);
+            await OnSaved.InvokeAsync();
+        }
+        catch (FluentValidation.ValidationException exception)
+        {
+            saveError = exception.Describe();
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (module is not null)
+            {
+                await module.InvokeVoidAsync(DetachFunction, scroller);
+                await module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // The circuit closed before the component did, which takes the module and its listeners with it.
+        }
+
+        selfReference?.Dispose();
+        GC.SuppressFinalize(this);
+    }
+}
