@@ -94,7 +94,7 @@
         <MudTooltip Text="@UpdateActionDescription">
             <MudIconButton Icon="@StandFastTheme.UpdateIcon"
                            Size="Size.Small"
-                           Color="@(Participant.HasUpdate ? Color.Tertiary : Color.Default)"
+                           Color="@StandFastTheme.UpdateColor(Participant.HasUpdate)"
                            OnClick="OnSelectAsync"
                            aria-label="@($"{UpdateActionDescription} for {Participant.DisplayName}")" />
         </MudTooltip>

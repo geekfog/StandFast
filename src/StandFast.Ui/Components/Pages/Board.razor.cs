@@ -444,8 +444,16 @@ public partial class Board : IDisposable
 
     private bool IsAnyoneAttending => board?.Participants.Any(participant => AttendanceTransitions.IsAttending(participant.State)) == true;
 
+    /// <summary>The reader's own card, the starred one, in whichever section it sits, or null when they are not on this board.</summary>
+    private BoardParticipantDto? SelfOnBoard => board?.Participants.FirstOrDefault(participant => Preferences.IsSelf(participant.Email));
+
     /// <summary>The reader's own card while it is still on the roster, or null when they are not on this board or are already marked here.</summary>
-    private BoardParticipantDto? SelfOnRoster => board?.Participants.FirstOrDefault(participant => participant.State == AttendanceState.Roster && Preferences.IsSelf(participant.Email));
+    private BoardParticipantDto? SelfOnRoster => SelfOnBoard is { State: AttendanceState.Roster } self ? self : null;
+
+    /// <summary>Labels the header's Update button, which opens or closes the reader's own update the same way the notes icon on their card does.</summary>
+    private string SelfUpdateActionDescription => SelfOnBoard is not { } self ? string.Empty
+        : self.PersonId == selectedPersonId ? "Close your update"
+        : self.HasUpdate ? "Open your recorded update" : "Open your update";
 
     private Task RevertAsync(Guid personId) => ApplyAsync(() => BoardService.RevertAsync(SelectedStandupId, SelectedDate, personId));
 

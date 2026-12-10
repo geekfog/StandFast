@@ -28,17 +28,32 @@
                 }
                 @if (board is not null)
                 {
-                    <MudTooltip Text="@LockActionDescription" RootClass="ms-auto">
-                        <MudButton Variant="Variant.Outlined"
-                                   Size="Size.Small"
-                                   Color="@StandFastTheme.LockColor(IsLocked)"
-                                   StartIcon="@StandFastTheme.LockIcon(IsLocked)"
-                                   Disabled="@(!IsLocked && !HasPresented)"
-                                   OnClick="ToggleLockAsync"
-                                   aria-label="@LockActionDescription">
-                            @(IsLocked ? "Unlock" : "Lock")
-                        </MudButton>
-                    </MudTooltip>
+                    <div class="d-flex align-center gap-2 ms-auto">
+                        @if (SelfOnBoard is { } self)
+                        {
+                            <MudTooltip Text="@SelfUpdateActionDescription">
+                                <MudButton Variant="Variant.Outlined"
+                                           Size="Size.Small"
+                                           Color="@StandFastTheme.UpdateColor(self.HasUpdate)"
+                                           StartIcon="@StandFastTheme.UpdateIcon"
+                                           OnClick="@(() => SelectParticipantAsync(self.PersonId))"
+                                           aria-label="@SelfUpdateActionDescription">
+                                    Update
+                                </MudButton>
+                            </MudTooltip>
+                        }
+                        <MudTooltip Text="@LockActionDescription">
+                            <MudButton Variant="Variant.Outlined"
+                                       Size="Size.Small"
+                                       Color="@StandFastTheme.LockColor(IsLocked)"
+                                       StartIcon="@StandFastTheme.LockIcon(IsLocked)"
+                                       Disabled="@(!IsLocked && !HasPresented)"
+                                       OnClick="ToggleLockAsync"
+                                       aria-label="@LockActionDescription">
+                                @(IsLocked ? "Unlock" : "Lock")
+                            </MudButton>
+                        </MudTooltip>
+                    </div>
                 }
             </div>
             <div class="standfast-board-header-date">
