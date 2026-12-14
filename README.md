@@ -361,6 +361,8 @@ Listed so a value found in a deployed app can be traced to what produced it. Non
 - Fixed the sprint form showing a required-field error on the emptied Name right after a sprint was saved or editing was canceled; errors show only after Add or Save is clicked with something missing.
 - Added an Advanced button to the Sprints screen that shows the standup's sprints along the calendar, starting at today, where a sprint can be moved or made longer or shorter, taking every later sprint with it, and every change is saved together with Save. Earlier sprints appear as the view is scrolled back to them. A Basic button returns to the form and list.
 - Added an Update button to the left of the board's Lock button, shown when you are on the standup's roster, that opens or closes your own update the same way the notes icon on your starred card does. It turns the same color as that icon once your update is recorded.
+- Updated a sign-in security component to a version without a known high-severity vulnerability, which was stopping the build.
+- Updated the sign-in, Azure storage and messaging, validation, screen components, formatting, and logging libraries to their latest releases within the same versions.
 
 ### v01.08.00 — 2026-11-19
 
