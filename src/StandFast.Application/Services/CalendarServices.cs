@@ -1,4 +1,5 @@
 using FluentValidation;
+using FluentValidation.Results;
 using StandFast.Application.Auditing;
 using StandFast.Application.Dtos;
 using StandFast.Application.Mapping;
@@ -31,6 +32,9 @@ public interface ISprintService
     /// after it moves by as many days as its end moved, and all of them are saved together.
     /// </summary>
     Task<Guid> SaveAsync(SprintEditDto sprint, bool moveLaterSprints = false, CancellationToken cancellationToken = default);
+
+    /// <summary>Adds several of one standup's sprints together. Refused, with nothing saved, when any of them is invalid or overlaps another sprint, stored or new.</summary>
+    Task<IReadOnlyList<Guid>> AddManyAsync(Guid standupId, IReadOnlyList<SprintEditDto> sprints, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Saves new dates for several of one standup's sprints together. Refused, with nothing saved, when any of them would end before it starts, overlap
@@ -91,7 +95,7 @@ public sealed class HolidayService(IHolidayRepository holidays, IClock clock, IV
     }
 }
 
-public sealed class SprintService(IStandupRepository standups, IClock clock, IValidator<SprintEditDto> validator, IAuditLog audit) : ISprintService
+public sealed class SprintService(IStandupRepository standups, IPersonRepository people, IClock clock, IValidator<SprintEditDto> validator, IAuditLog audit) : ISprintService
 {
     private const string AuditTargetType = nameof(Sprint);
 
@@ -106,11 +110,16 @@ public sealed class SprintService(IStandupRepository standups, IClock clock, IVa
         IReadOnlyList<SprintDto> before = [.. stored.Select(other => other.ToDto())];
         Sprint? existing = stored.FirstOrDefault(other => other.Id == sprint.Id);
         Sprint entity = existing ?? new Sprint { CreatedUtc = clock.UtcNow };
-        DateRange dates = sprint.ToDateRange();
+
+        // A leader kept from before may have left the rosters since, which does not stop the rest of the sprint from being edited.
+        if (sprint.LeaderPersonId != existing?.LeaderPersonId)
+        {
+            await GuardLeadersAsync(sprint.StandupId, [sprint], (_, message) => message, cancellationToken);
+        }
 
         IReadOnlyList<SprintDto> after = existing is not null && moveLaterSprints
-            ? SprintSchedule.Move(before, existing.Id, dates)
-            : [.. before.Where(other => other.Id != entity.Id), new SprintDto(entity.Id, sprint.StandupId, sprint.Name, dates.Start, dates.End, sprint.Note)];
+            ? SprintSchedule.Move(before, existing.Id, sprint.ToDateRange())
+            : [.. before.Where(other => other.Id != entity.Id), sprint.ToDto(entity.Id)];
         IReadOnlyList<SprintDto> movedLater = [.. SprintSchedule.Changed(before, after).Where(other => other.Id != entity.Id)];
 
         if (SprintSchedule.FirstOverlap(after, new HashSet<Guid>([entity.Id, .. movedLater.Select(other => other.Id)])) is { } overlap)
@@ -126,6 +135,50 @@ public sealed class SprintService(IStandupRepository standups, IClock clock, IVa
         await SaveTogetherAsync([(entity, existing is null ? AuditEvents.SprintCreated : AuditEvents.SprintUpdated), .. WithDates(stored, movedLater)], cancellationToken);
 
         return entity.Id;
+    }
+
+    public async Task<IReadOnlyList<Guid>> AddManyAsync(Guid standupId, IReadOnlyList<SprintEditDto> sprints, CancellationToken cancellationToken = default)
+    {
+        if (sprints.Count == 0)
+        {
+            throw ValidationMessages.Failure(nameof(SprintEditDto.Name), ValidationMessages.SprintsToAddRequired);
+        }
+
+        foreach (SprintEditDto sprint in sprints)
+        {
+            sprint.StandupId = standupId;
+        }
+
+        List<ValidationFailure> failures = [];
+        foreach (SprintEditDto sprint in sprints)
+        {
+            failures.AddRange((await validator.ValidateAsync(sprint, cancellationToken)).Errors.Select(failure => new ValidationFailure(failure.PropertyName, ValidationMessages.ForSprint(sprint.Name, failure.ErrorMessage))));
+        }
+
+        if (failures.Count > 0)
+        {
+            throw new ValidationException(failures);
+        }
+
+        await GuardLeadersAsync(standupId, sprints, (sprint, message) => ValidationMessages.ForSprint(sprint.Name, message), cancellationToken);
+
+        IReadOnlyList<Sprint> stored = await standups.GetSprintsAsync(standupId, cancellationToken);
+        List<Sprint> added = [.. sprints.Select(sprint =>
+        {
+            Sprint entity = new() { CreatedUtc = clock.UtcNow };
+            sprint.ApplyTo(entity);
+            return entity;
+        })];
+
+        IReadOnlyList<SprintDto> after = [.. stored.Concat(added).Select(sprint => sprint.ToDto())];
+        if (SprintSchedule.FirstOverlap(after, new HashSet<Guid>(added.Select(sprint => sprint.Id))) is { } overlap)
+        {
+            throw ValidationMessages.Failure(nameof(SprintEditDto.StartDate), ValidationMessages.SprintsOverlap(overlap.Changed.Name, overlap.Other.Name));
+        }
+
+        await SaveTogetherAsync([.. added.Select(sprint => (sprint, AuditEvents.SprintCreated))], cancellationToken);
+
+        return [.. added.Select(sprint => sprint.Id)];
     }
 
     public async Task SaveDatesAsync(Guid standupId, IReadOnlyList<SprintDatesDto> dates, CancellationToken cancellationToken = default)
@@ -166,6 +219,26 @@ public sealed class SprintService(IStandupRepository standups, IClock clock, IVa
 
         await standups.DeleteSprintAsync(standupId, sprintId, cancellationToken);
         audit.Record(AuditEvents.SprintDeleted, AuditTargetType, sprintId.ToString(), existing.Name);
+    }
+
+    /// <summary>Refuses a leader who is not active on any of the standup's rosters, with the message <paramref name="describe"/> gives for the sprint naming them.</summary>
+    private async Task GuardLeadersAsync(Guid standupId, IEnumerable<SprintEditDto> sprints, Func<SprintEditDto, string, string> describe, CancellationToken cancellationToken)
+    {
+        List<SprintEditDto> led = [.. sprints.Where(sprint => sprint.LeaderPersonId is not null)];
+        if (led.Count == 0)
+        {
+            return;
+        }
+
+        HashSet<Guid> members = [.. (await standups.GetActiveMembersAsync(people, standupId, cancellationToken)).Select(member => member.PersonId)];
+        List<ValidationFailure> failures = [.. led
+            .Where(sprint => !members.Contains(sprint.LeaderPersonId!.Value))
+            .Select(sprint => new ValidationFailure(nameof(SprintEditDto.LeaderPersonId), describe(sprint, ValidationMessages.SprintLeaderNotMember)))];
+
+        if (failures.Count > 0)
+        {
+            throw new ValidationException(failures);
+        }
     }
 
     /// <summary>The stored sprints matching <paramref name="moved"/>, given the moved dates, each to be recorded as updated.</summary>

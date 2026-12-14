@@ -4,6 +4,7 @@ using StandFast.Application.Services;
 using StandFast.Application.Tests.Fakes;
 using StandFast.Application.Validation;
 using StandFast.Domain.Entities;
+using StandFast.Domain.Enums;
 
 namespace StandFast.Application.Tests.Services;
 
@@ -34,7 +35,7 @@ public sealed class CalendarServiceTests
     public async Task SavingASprintThatOverlapsAnother_IsRefused_ButOneThatFollowsItIsNot()
     {
         Guid standupId = Guid.CreateVersion7();
-        SprintService service = new(standups, clock, new SprintEditDtoValidator(), new RecordingAuditLog());
+        SprintService service = NewSprintService();
         await service.SaveAsync(new SprintEditDto { StandupId = standupId, Name = "Sprint 28", StartDate = Monday, EndDate = Monday.AddDays(11) });
 
         ValidationException refused = await Assert.ThrowsAsync<ValidationException>(
@@ -49,7 +50,7 @@ public sealed class CalendarServiceTests
     public async Task ExtendingASprintWithLaterSprintsMoved_MovesThemByTheSameDays_AndWithoutItIsRefusedForTheOverlap()
     {
         Guid standupId = Guid.CreateVersion7();
-        SprintService service = new(standups, clock, new SprintEditDtoValidator(), new RecordingAuditLog());
+        SprintService service = NewSprintService();
         Guid first = await service.SaveAsync(new SprintEditDto { StandupId = standupId, Name = "Sprint 28", StartDate = Monday, EndDate = Monday.AddDays(11) });
         await service.SaveAsync(new SprintEditDto { StandupId = standupId, Name = "Sprint 29", StartDate = Monday.AddDays(14), EndDate = Monday.AddDays(25) });
         SprintEditDto extended = new() { Id = first, StandupId = standupId, Name = "Sprint 28", StartDate = Monday, EndDate = Monday.AddDays(14) };
@@ -66,7 +67,7 @@ public sealed class CalendarServiceTests
     public async Task SavingScheduleDates_SavesEveryChange_OrNoneWhenOneWouldOverlap()
     {
         Guid standupId = Guid.CreateVersion7();
-        SprintService service = new(standups, clock, new SprintEditDtoValidator(), new RecordingAuditLog());
+        SprintService service = NewSprintService();
         Guid first = await service.SaveAsync(new SprintEditDto { StandupId = standupId, Name = "Sprint 28", StartDate = Monday, EndDate = Monday.AddDays(11) });
         Guid second = await service.SaveAsync(new SprintEditDto { StandupId = standupId, Name = "Sprint 29", StartDate = Monday.AddDays(14), EndDate = Monday.AddDays(25) });
 
@@ -81,12 +82,72 @@ public sealed class CalendarServiceTests
     [Fact]
     public async Task SavingScheduleDatesForARemovedSprint_IsRefused()
     {
-        SprintService service = new(standups, clock, new SprintEditDtoValidator(), new RecordingAuditLog());
+        SprintService service = NewSprintService();
 
         ValidationException refused = await Assert.ThrowsAsync<ValidationException>(
             () => service.SaveDatesAsync(Guid.CreateVersion7(), [new SprintDatesDto(Guid.CreateVersion7(), Monday, Monday)]));
 
         Assert.Contains(refused.Errors, error => error.ErrorMessage == ValidationMessages.SprintNotFound);
+    }
+
+    [Fact]
+    public async Task AddingManySprints_SavesThemAll_OrNoneWhenOneOverlapsAStoredOrNewSprint()
+    {
+        Guid standupId = Guid.CreateVersion7();
+        SprintService service = NewSprintService();
+        await service.SaveAsync(new SprintEditDto { StandupId = standupId, Name = "Sprint 28", StartDate = Monday, EndDate = Monday.AddDays(11) });
+
+        ValidationException overlapsStored = await Assert.ThrowsAsync<ValidationException>(() => service.AddManyAsync(standupId,
+        [
+            new SprintEditDto { Name = "Sprint 29", StartDate = Monday.AddDays(14), EndDate = Monday.AddDays(25) },
+            new SprintEditDto { Name = "Sprint 28b", StartDate = Monday.AddDays(7), EndDate = Monday.AddDays(9) },
+        ]));
+        ValidationException overlapsNew = await Assert.ThrowsAsync<ValidationException>(() => service.AddManyAsync(standupId,
+        [
+            new SprintEditDto { Name = "Sprint 29", StartDate = Monday.AddDays(14), EndDate = Monday.AddDays(25) },
+            new SprintEditDto { Name = "Sprint 30", StartDate = Monday.AddDays(25), EndDate = Monday.AddDays(39) },
+        ]));
+        IReadOnlyList<Guid> added = await service.AddManyAsync(standupId,
+        [
+            new SprintEditDto { Name = "Sprint 29", StartDate = Monday.AddDays(14), EndDate = Monday.AddDays(25), Note = "**Freeze** Thursday" },
+            new SprintEditDto { Name = "Sprint 30", StartDate = Monday.AddDays(28), EndDate = Monday.AddDays(39) },
+        ]);
+
+        Assert.Contains(overlapsStored.Errors, error => error.ErrorMessage == ValidationMessages.SprintsOverlap("Sprint 28b", "Sprint 28"));
+        Assert.Contains(overlapsNew.Errors, error => error.ErrorMessage == ValidationMessages.SprintsOverlap("Sprint 29", "Sprint 30"));
+        Assert.Equal(2, added.Count);
+        Assert.Equal(["Sprint 30", "Sprint 29", "Sprint 28"], (await service.GetForStandupAsync(standupId)).Select(sprint => sprint.Name));
+    }
+
+    [Fact]
+    public async Task AddingManySprints_NamesTheSprintEachProblemBelongsTo()
+    {
+        SprintService service = NewSprintService();
+
+        ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => service.AddManyAsync(Guid.CreateVersion7(),
+            [new SprintEditDto { Name = "Sprint 29", StartDate = Monday.AddDays(5), EndDate = Monday }]));
+
+        Assert.Contains(refused.Errors, error => error.ErrorMessage == ValidationMessages.ForSprint("Sprint 29", ValidationMessages.EndBeforeStart));
+    }
+
+    [Fact]
+    public async Task SavingASprintLeader_AcceptsAnyoneActiveOnTheStandupsRosters_AndRefusesAnyoneElse()
+    {
+        Standup standup = new() { Name = "Platform daily" };
+        await standups.UpsertAsync(standup);
+        Person guest = new() { FirstName = "Ada", LastName = "Lovelace", Email = "ada@example.com" };
+        Person outsider = new() { FirstName = "Ben", LastName = "Babbage", Email = "ben@example.com" };
+        await people.UpsertAsync(guest);
+        await people.UpsertAsync(outsider);
+        await standups.UpsertMemberAsync(new StandupMember { StandupId = standup.Id, PersonId = guest.Id, Role = RosterRole.Guest, IsActive = true });
+        SprintService service = NewSprintService();
+
+        ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => service.SaveAsync(
+            new SprintEditDto { StandupId = standup.Id, Name = "Sprint 28", StartDate = Monday, EndDate = Monday.AddDays(11), LeaderPersonId = outsider.Id }));
+        await service.SaveAsync(new SprintEditDto { StandupId = standup.Id, Name = "Sprint 28", StartDate = Monday, EndDate = Monday.AddDays(11), LeaderPersonId = guest.Id });
+
+        Assert.Contains(refused.Errors, error => error.ErrorMessage == ValidationMessages.SprintLeaderNotMember);
+        Assert.Equal(guest.Id, (await service.GetForStandupAsync(standup.Id)).Single().LeaderPersonId);
     }
 
     [Fact]
@@ -114,4 +175,6 @@ public sealed class CalendarServiceTests
 
         Assert.Empty(await service.GetForPersonAsync(ada.Id));
     }
+
+    private SprintService NewSprintService() => new(standups, people, clock, new SprintEditDtoValidator(), new RecordingAuditLog());
 }

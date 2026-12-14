@@ -29,11 +29,33 @@ public static class CalendarLabels
     public const string SprintNoteIcon = Icons.Material.Filled.StickyNote2;
     public const string SettingsIcon = Icons.Material.Filled.Settings;
 
-    /// <summary>The sprint dialog's two views: the form and table, and the schedule laid out along the calendar.</summary>
+    /// <summary>The sprint dialog's views: the form and table, the schedule laid out along the calendar, and adding many sprints from comma-separated text.</summary>
     public const string BasicView = "Basic";
     public const string AdvancedView = "Advanced";
+    public const string BulkView = "Bulk add";
     public const string BasicViewIcon = Icons.Material.Filled.ViewList;
     public const string AdvancedViewIcon = Icons.Material.Filled.ViewTimeline;
+    public const string BulkViewIcon = Icons.Material.Filled.PlaylistAdd;
+
+    public const string SprintNote = "Note";
+    public const string SprintNoteHint = "Optional, shown on the board.";
+    public const string SprintLeader = "Sprint leader";
+    public const string SprintLeaderHint = "Leads each date of the sprint once marked as here, unless someone else already leads it.";
+
+    /// <summary>Names a sprint leader who is no longer active on the standup's rosters, so the picker still shows who was chosen.</summary>
+    public const string FormerMember = "Former member";
+
+    public const string BulkInputLabel = "Sprints as CSV";
+    public const string BulkNoRows = "Enter one sprint per line to see what will be added.";
+
+    /// <summary>How the bulk-add text is laid out, from the columns and date forms the reader accepts.</summary>
+    public static string BulkInstructions(IReadOnlyList<string> columns, IReadOnlyList<string> dateFormats) =>
+        $"One sprint per line: {string.Join(", ", columns)}. The leader and note are optional; the leader is an active member's name or email, and the note may use markdown. Dates are {string.Join(" or ", dateFormats)}. "
+        + "Wrap a value in double quotes when it holds a comma or a line break. A first line naming the columns is skipped.";
+
+    public static string BulkAdd(int count) => count == 0 ? "Add sprints" : $"Add {Plural(count, "sprint")}";
+
+    public static string BulkAdded(int count) => $"{Plural(count, "sprint")} added.";
 
     public const string ScheduleTodayIcon = Icons.Material.Filled.Today;
     public const string ScheduleToday = "Today";
@@ -85,8 +107,9 @@ public static class CalendarLabels
     /// <summary>The board header's sprint label: the sprint's name with the working days left in it.</summary>
     public static string SprintCaption(SprintStatusDto sprint) => $"{sprint.Name} ({sprint.DaysLeft.ToDayCount()} left)";
 
-    public static string SprintDescription(SprintStatusDto sprint) =>
-        $"{sprint.DaysLeft.ToDayCount()} left in {sprint.Name} ({Range(sprint.StartDate, sprint.EndDate)}), counting this date, weekdays only, less holidays.";
+    public static string SprintDescription(SprintStatusDto sprint, string? leaderName) =>
+        $"{sprint.DaysLeft.ToDayCount()} left in {sprint.Name} ({Range(sprint.StartDate, sprint.EndDate)}), counting this date, weekdays only, less holidays."
+        + (leaderName is null ? string.Empty : $" Led by {leaderName}.");
 
     /// <summary>The days off marker's hover text: whether the person is off on the board's date, and what their days off leave them in the rest of the sprint.</summary>
     public static string AvailabilityDescription(PersonAvailabilityDto availability, SprintStatusDto? sprint)

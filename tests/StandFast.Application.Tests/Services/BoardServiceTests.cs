@@ -7,6 +7,10 @@ namespace StandFast.Application.Tests.Services;
 
 public sealed class BoardServiceTests
 {
+    /// <summary>Gives the standup a sprint covering <see cref="BoardTestContext.Today"/>, led by <paramref name="leader"/>.</summary>
+    private static Task AddSprintLedByAsync(BoardTestContext context, Person leader) => context.Standups.UpsertSprintsAsync(
+        [new Sprint { StandupId = context.Standup.Id, Name = "Sprint 29", StartDate = BoardTestContext.Yesterday, EndDate = BoardTestContext.Today.AddDays(10), LeaderPersonId = leader.Id }]);
+
     [Fact]
     public async Task GetBoardAsync_PutsEveryRosterMemberInTheRosterColumn()
     {
@@ -276,6 +280,67 @@ public sealed class BoardServiceTests
         StandupBoardDto board = await context.Service.GetBoardAsync(context.Standup.Id, BoardTestContext.Today);
 
         Assert.Null(board.LeaderPersonId);
+    }
+
+    [Fact]
+    public async Task MarkingTheSprintLeaderAsHere_RecordsThemAsLeading_WhenNobodyLeadsTheDateYet()
+    {
+        BoardTestContext context = new();
+        Person sprintLeader = await context.AddMemberAsync("Ada", "Lovelace");
+        Person rosterLeader = await context.AddMemberAsync("Grace", "Hopper", RosterRole.Leader);
+        await AddSprintLedByAsync(context, sprintLeader);
+
+        BoardParticipantDto? marked = await context.Service.AdvanceAsync(context.Standup.Id, BoardTestContext.Today, sprintLeader.Id);
+        StandupBoardDto board = await context.Service.GetBoardAsync(context.Standup.Id, BoardTestContext.Today);
+
+        Assert.NotNull(marked);
+        Assert.Equal(sprintLeader.Id, board.LeaderPersonId);
+        Assert.Contains(board.LeaderCandidates, candidate => candidate.PersonId == sprintLeader.Id);
+        Assert.DoesNotContain(board.LeaderCandidates, candidate => candidate.PersonId == rosterLeader.Id);
+    }
+
+    [Fact]
+    public async Task MarkingTheSprintLeaderAsHere_KeepsTheLeaderAlreadyPicked()
+    {
+        BoardTestContext context = new();
+        Person sprintLeader = await context.AddMemberAsync("Ada", "Lovelace");
+        Person rosterLeader = await context.AddMemberAsync("Grace", "Hopper", RosterRole.Leader);
+        await AddSprintLedByAsync(context, sprintLeader);
+        await context.Service.AdvanceAsync(context.Standup.Id, BoardTestContext.Today, rosterLeader.Id);
+        await context.Service.SetLeaderAsync(context.Standup.Id, BoardTestContext.Today, rosterLeader.Id);
+
+        await context.Service.AdvanceAsync(context.Standup.Id, BoardTestContext.Today, sprintLeader.Id);
+        StandupBoardDto board = await context.Service.GetBoardAsync(context.Standup.Id, BoardTestContext.Today);
+
+        Assert.Equal(rosterLeader.Id, board.LeaderPersonId);
+    }
+
+    [Fact]
+    public async Task SetLeaderAsync_AcceptsTheSprintLeaderOffTheLeaderRoster_AndKeepsThemWhenThePickIsLimitedToTheRoster()
+    {
+        BoardTestContext context = new();
+        Person sprintLeader = await context.AddMemberAsync("Ada", "Lovelace");
+        await AddSprintLedByAsync(context, sprintLeader);
+        await context.Service.AdvanceAsync(context.Standup.Id, BoardTestContext.Today, sprintLeader.Id);
+        await context.Service.SetLeaderAsync(context.Standup.Id, BoardTestContext.Today, null);
+
+        Assert.True(await context.Service.SetLeaderAsync(context.Standup.Id, BoardTestContext.Today, sprintLeader.Id));
+        await context.Service.SetAnyAttendeeCanLeadAsync(context.Standup.Id, BoardTestContext.Today, true);
+
+        Assert.Equal(sprintLeader.Id, await context.Service.SetAnyAttendeeCanLeadAsync(context.Standup.Id, BoardTestContext.Today, false));
+    }
+
+    [Fact]
+    public async Task WithParticipant_MatchesTheServiceForTheSprintLeader()
+    {
+        BoardTestContext context = new();
+        Person sprintLeader = await context.AddMemberAsync("Ada", "Lovelace");
+        await AddSprintLedByAsync(context, sprintLeader);
+        StandupBoardDto before = await context.Service.GetBoardAsync(context.Standup.Id, BoardTestContext.Today);
+
+        BoardParticipantDto? marked = await context.Service.AdvanceAsync(context.Standup.Id, BoardTestContext.Today, sprintLeader.Id);
+
+        Assert.Equal(sprintLeader.Id, before.WithParticipant(marked!).LeaderPersonId);
     }
 
     [Fact]

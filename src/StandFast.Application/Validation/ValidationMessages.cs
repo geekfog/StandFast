@@ -38,6 +38,13 @@ public static class ValidationMessages
 
     public static string SprintEndsBeforeStart(string name) => $"{name} cannot end before it starts.";
 
+    public const string SprintLeaderNotMember = "That leader is no longer active on any of this standup's rosters. Pick another.";
+
+    /// <summary>A failure found while adding several sprints at once, named for the sprint it belongs to.</summary>
+    public static string ForSprint(string name, string message) => $"{name}: {message}";
+
+    public const string SprintsToAddRequired = "Enter at least one sprint.";
+
     public const string SprintNotFound = "A sprint being moved has been removed since the schedule was opened. Open Sprints again to see the current schedule.";
 
     public static string TaskStateTitleTaken(string existingTitle) => $"{existingTitle} is already a task state.";

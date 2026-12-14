@@ -65,6 +65,9 @@ public sealed class StandupService(IStandupRepository standups, IPersonRepositor
         return members.ToRoster(peopleById);
     }
 
+    public Task<IReadOnlyList<StandupMemberDto>> GetActiveMembersAsync(Guid standupId, CancellationToken cancellationToken = default) =>
+        standups.GetActiveMembersAsync(people, standupId, cancellationToken);
+
     public async Task<StandupNamesByPersonDto> GetStandupNamesByPersonAsync(CancellationToken cancellationToken = default)
     {
         Task<IReadOnlyList<Standup>> standupTask = standups.GetAllAsync(cancellationToken);

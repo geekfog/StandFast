@@ -16,7 +16,6 @@ public static class DomainLimits
     public const int DepartmentMaxLength = 100;
     public const int HolidayNameMaxLength = 100;
     public const int SprintNameMaxLength = 100;
-    public const int SprintNoteMaxLength = 200;
     public const int DayOffNoteMaxLength = 200;
     public const int TaskStateTitleMaxLength = 50;
     public const int TaskTitleMaxLength = 200;

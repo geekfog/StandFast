@@ -115,6 +115,9 @@ public partial class Board : IDisposable
 
     private IReadOnlyList<StandupMemberDto> LeaderCandidates => board?.LeaderCandidates ?? [];
 
+    /// <summary>The name of the sprint's leader, when the board lists them.</summary>
+    private string? SprintLeaderName => board?.Participants.FirstOrDefault(participant => participant.PersonId == board.Sprint?.LeaderPersonId)?.DisplayName;
+
     /// <summary>Says why the leader picker is empty, shown as its tooltip, since an empty dropdown on its own reads as a standup with nobody available to lead.</summary>
     private string? LeaderEmptyReason => LeaderCandidates.Count > 0 ? null : AnyAttendeeCanLead
         ? "Mark someone as here to pick them."

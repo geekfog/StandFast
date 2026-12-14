@@ -15,13 +15,18 @@
                 @if (board?.Sprint is { } sprint)
                 {
                     <div class="d-flex align-center gap-1">
-                        <MudTooltip Text="@CalendarLabels.SprintDescription(sprint)" RootClass="d-flex">
+                        <MudTooltip Text="@CalendarLabels.SprintDescription(sprint, SprintLeaderName)" RootClass="d-flex">
                             <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Icon="@CalendarLabels.SprintIcon" Class="ma-0">@CalendarLabels.SprintCaption(sprint)</MudChip>
                         </MudTooltip>
                         @if (sprint.Note is { } note)
                         {
-                            <MudTooltip Text="@note" RootClass="d-flex">
-                                <MudIcon Icon="@CalendarLabels.SprintNoteIcon" Size="Size.Small" Color="Color.Warning" aria-label="@note" />
+                            <MudTooltip RootClass="d-flex" Class="standfast-sprint-note">
+                                <ChildContent>
+                                    <MudIcon Icon="@CalendarLabels.SprintNoteIcon" Size="Size.Small" Color="Color.Warning" aria-label="@note" />
+                                </ChildContent>
+                                <TooltipContent>
+                                    <MarkdownView Value="@note" />
+                                </TooltipContent>
                             </MudTooltip>
                         }
                     </div>

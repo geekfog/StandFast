@@ -18,6 +18,9 @@ public interface IStandupService
 
     Task<IReadOnlyList<StandupMemberDto>> GetMembersAsync(Guid standupId, RosterRole role, CancellationToken cancellationToken = default);
 
+    /// <summary>Everyone active on any of the standup's rosters, once each, by display name. Backs the sprint leader picker.</summary>
+    Task<IReadOnlyList<StandupMemberDto>> GetActiveMembersAsync(Guid standupId, CancellationToken cancellationToken = default);
+
     /// <summary>Names of the standups each person is on in each role, sorted alphabetically. Kept alongside the people rather than on them, since it belongs to the standups.</summary>
     Task<StandupNamesByPersonDto> GetStandupNamesByPersonAsync(CancellationToken cancellationToken = default);
 

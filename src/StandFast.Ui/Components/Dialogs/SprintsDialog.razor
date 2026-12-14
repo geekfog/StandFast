@@ -1,6 +1,9 @@
+@using StandFast.Application.Import
 @using StandFast.Application.Mapping
 @using StandFast.Application.Scheduling
 @inject ISprintService SprintService
+@inject IStandupService StandupService
+@inject ISnackbar Snackbar
 @inject IDialogService DialogService
 @inject FluentValidation.IValidator<SprintEditDto> Validator
 @using StandFast.Domain.Abstractions
@@ -12,13 +15,50 @@
         <div class="d-flex align-center gap-2">
             <MudText Typo="Typo.h6">@CalendarLabels.Sprints for @StandupName</MudText>
             <MudSpacer />
-            <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@(isAdvanced ? CalendarLabels.BasicViewIcon : CalendarLabels.AdvancedViewIcon)" OnClick="ToggleViewAsync">
-                @(isAdvanced ? CalendarLabels.BasicView : CalendarLabels.AdvancedView)
-            </MudButton>
+            @* Each button opens its own view, and reads Basic while that view is open, so it also leads back. *@
+            @foreach ((SprintsView target, string label, string icon) in OtherViews)
+            {
+                <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@(view == target ? CalendarLabels.BasicViewIcon : icon)" OnClick="@(() => ToggleViewAsync(target))">
+                    @(view == target ? CalendarLabels.BasicView : label)
+                </MudButton>
+            }
         </div>
     </TitleContent>
     <DialogContent>
-        @if (isAdvanced)
+        @if (view == SprintsView.Bulk)
+        {
+            <MudText Typo="Typo.body2" Class="mb-3">@CalendarLabels.BulkInstructions(SprintCsv.Columns, SprintCsv.DateFormats)</MudText>
+            <MudTextField T="string" @bind-Value="bulkText" @bind-Value:after="ParseBulk" Immediate="true" Lines="8" Label="@CalendarLabels.BulkInputLabel" Placeholder="@SprintCsv.Example(members.FirstOrDefault()?.DisplayName)"
+                          Variant="Variant.Outlined" Class="mb-3 standfast-csv-input" />
+
+            @foreach (string error in BulkErrors)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@error</MudAlert>
+            }
+
+            <MudTable Items="bulk.Sprints" Dense="true" Elevation="0" Class="mb-3">
+                <HeaderContent>
+                    <MudTh>Name</MudTh>
+                    <MudTh>Dates</MudTh>
+                    <MudTh>@CalendarLabels.SprintLeader</MudTh>
+                    <MudTh>@CalendarLabels.SprintNote</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Name">@context.Name</MudTd>
+                    <MudTd DataLabel="Dates">@CalendarLabels.Range(context.StartDate!.Value, context.EndDate!.Value)</MudTd>
+                    <MudTd DataLabel="@CalendarLabels.SprintLeader">@MemberName(context.LeaderPersonId)</MudTd>
+                    <MudTd DataLabel="@CalendarLabels.SprintNote"><MarkdownView Value="@context.Note" EmptyText="" /></MudTd>
+                </RowTemplate>
+                <NoRecordsContent>@CalendarLabels.BulkNoRows</NoRecordsContent>
+            </MudTable>
+
+            <div class="d-flex justify-end">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@CalendarLabels.BulkViewIcon" Disabled="@(isSaving || bulk.Sprints.Count == 0 || BulkErrors.Count > 0)" OnClick="AddBulkAsync">
+                    @CalendarLabels.BulkAdd(bulk.Sprints.Count)
+                </MudButton>
+            </div>
+        }
+        else if (view == SprintsView.Advanced)
         {
             @if (!hasLoaded)
             {
@@ -39,10 +79,19 @@
                     <MudItem xs="12" sm="8">
                         <DateRangeFields @bind-Start="edit.StartDate" @bind-Start:after="ClearSaveError" @bind-End="edit.EndDate" @bind-End:after="ClearSaveError" />
                     </MudItem>
-                    <MudItem xs="12" sm="9">
-                        <MudTextField @bind-Value="edit.Note" For="@(() => edit.Note)" Label="Note" Placeholder="Optional, shown on the board" Variant="Variant.Outlined" />
+                    <MudItem xs="12" sm="6">
+                        <MudSelect T="Guid?" @bind-Value="edit.LeaderPersonId" @bind-Value:after="ClearSaveError" Label="@CalendarLabels.SprintLeader" HelperText="@CalendarLabels.SprintLeaderHint"
+                                   ToStringFunc="MemberName" Clearable="true" Variant="Variant.Outlined">
+                            @foreach (StandupMemberDto member in members)
+                            {
+                                <MudSelectItem T="Guid?" Value="@member.PersonId">@member.DisplayName</MudSelectItem>
+                            }
+                        </MudSelect>
                     </MudItem>
-                    <MudItem xs="12" sm="3" Class="d-flex align-center gap-1">
+                    <MudItem xs="12">
+                        <MarkdownEditor Label="@CalendarLabels.SprintNote" @bind-Value="edit.Note" @bind-Value:after="ClearSaveError" Lines="4" Placeholder="@CalendarLabels.SprintNoteHint" EmptyText="No note." />
+                    </MudItem>
+                    <MudItem xs="12" Class="d-flex align-center justify-end gap-1">
                         <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="isSaving" OnClick="SaveAsync">@(edit.Id is null ? "Add" : "Save")</MudButton>
                         @if (edit.Id is not null)
                         {
@@ -71,13 +120,15 @@
                 <HeaderContent>
                     <MudTh>Name</MudTh>
                     <MudTh>Dates</MudTh>
-                    <MudTh>Note</MudTh>
+                    <MudTh>@CalendarLabels.SprintLeader</MudTh>
+                    <MudTh>@CalendarLabels.SprintNote</MudTh>
                     <MudTh Style="width: 7rem;"></MudTh>
                 </HeaderContent>
                 <RowTemplate>
                     <MudTd DataLabel="Name">@context.Name</MudTd>
                     <MudTd DataLabel="Dates">@CalendarLabels.Range(context.StartDate, context.EndDate)</MudTd>
-                    <MudTd DataLabel="Note">@context.Note</MudTd>
+                    <MudTd DataLabel="@CalendarLabels.SprintLeader">@MemberName(context.LeaderPersonId)</MudTd>
+                    <MudTd DataLabel="@CalendarLabels.SprintNote"><MarkdownView Value="@context.Note" EmptyText="" /></MudTd>
                     <MudTd>
                         <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" OnClick="@(() => StartEdit(context))" aria-label="@($"Edit {context.Name}")" />
                         <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" OnClick="@(() => DeleteAsync(context))" aria-label="@($"Delete {context.Name}")" />
@@ -93,8 +144,28 @@
 </MudDialog>
 
 @code {
+    private enum SprintsView
+    {
+        Basic,
+        Advanced,
+        Bulk,
+    }
+
+    /// <summary>The views other than Basic, in the order their buttons appear.</summary>
+    private static readonly IReadOnlyList<(SprintsView View, string Label, string Icon)> OtherViews =
+    [
+        (SprintsView.Bulk, CalendarLabels.BulkView, CalendarLabels.BulkViewIcon),
+        (SprintsView.Advanced, CalendarLabels.AdvancedView, CalendarLabels.AdvancedViewIcon),
+    ];
+
     private MudForm form = default!;
     private IReadOnlyList<SprintDto> sprints = [];
+    private IReadOnlyList<StandupMemberDto> members = [];
+    private string? bulkText;
+    private SprintCsvResult bulk = new([], []);
+
+    /// <summary>Set when adding the bulk text was refused, such as for an overlap, which only the stored sprints can show.</summary>
+    private IReadOnlyList<string> bulkSaveErrors = [];
     private SprintEditDto edit = new();
     private bool isLoading = true;
     private bool hasLoaded;
@@ -103,7 +174,7 @@
     /// <summary>Set when the form has been refilled, so its messages are cleared once the new values are on screen.</summary>
     private bool clearValidation;
     private bool showPast;
-    private bool isAdvanced;
+    private SprintsView view = SprintsView.Basic;
     private bool moveLaterSprints = true;
     private SprintScheduleEditor? scheduleEditor;
     private DateOnly today;
@@ -133,11 +204,46 @@
     /// <summary>Days the edited sprint's end date has moved from what is stored, later when positive.</summary>
     private int EndDaysMoved => Editing is { } editing && edit.EndDate is { } end ? end.DayNumber - editing.EndDate.DayNumber : 0;
 
+    private IReadOnlyList<string> BulkErrors => [.. bulk.Errors, .. bulkSaveErrors];
+
     protected override async Task OnInitializedAsync()
     {
         today = Clock.Today(UiOptions.Value.ResolveTimeZone());
         StartNew();
+        members = await StandupService.GetActiveMembersAsync(StandupId);
         await ReloadAsync();
+    }
+
+    /// <summary>A sprint leader's name, or <see cref="CalendarLabels.FormerMember"/> for one no longer active on the standup's rosters.</summary>
+    private string MemberName(Guid? personId) => personId is { } id ? members.FirstOrDefault(member => member.PersonId == id)?.DisplayName ?? CalendarLabels.FormerMember : string.Empty;
+
+    private void ParseBulk()
+    {
+        bulk = SprintCsv.Parse(bulkText, StandupId, members);
+        bulkSaveErrors = [];
+    }
+
+    private async Task AddBulkAsync()
+    {
+        isSaving = true;
+
+        try
+        {
+            IReadOnlyList<Guid> added = await SprintService.AddManyAsync(StandupId, bulk.Sprints);
+            Snackbar.Add(CalendarLabels.BulkAdded(added.Count), Severity.Success);
+            bulkText = null;
+            ParseBulk();
+            await ReloadAsync();
+            await ToggleViewAsync(SprintsView.Bulk);
+        }
+        catch (FluentValidation.ValidationException exception)
+        {
+            bulkSaveErrors = [.. exception.Errors.Select(error => error.ErrorMessage).Distinct()];
+        }
+        finally
+        {
+            isSaving = false;
+        }
     }
 
     private async Task ReloadAsync()
@@ -159,7 +265,7 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (clearValidation && !isAdvanced)
+        if (clearValidation && view == SprintsView.Basic)
         {
             clearValidation = false;
             await form.ClearValidationAsync();
@@ -219,13 +325,14 @@
         }
     }
 
-    private async Task ToggleViewAsync()
+    /// <summary>Opens <paramref name="target"/>, or goes back to Basic when it is already open.</summary>
+    private async Task ToggleViewAsync(SprintsView target)
     {
         if (await ConfirmDiscardAsync())
         {
-            isAdvanced = !isAdvanced;
+            view = view == target ? SprintsView.Basic : target;
             StartNew();
-            await Dialog.SetOptionsAsync(isAdvanced ? DialogSizes.Schedule : DialogSizes.Wide);
+            await Dialog.SetOptionsAsync(view == SprintsView.Advanced ? DialogSizes.Schedule : DialogSizes.Wide);
         }
     }
 
@@ -239,6 +346,6 @@
 
     /// <summary>True when there are no unsaved schedule changes, or the reader agrees to lose them.</summary>
     private async Task<bool> ConfirmDiscardAsync() =>
-        !isAdvanced || scheduleEditor?.HasChanges != true
+        view != SprintsView.Advanced || scheduleEditor?.HasChanges != true
         || await DialogService.ShowMessageBoxAsync(CalendarLabels.DiscardScheduleTitle, CalendarLabels.DiscardSchedulePrompt, yesText: "Discard", cancelText: "Keep editing") == true;
 }

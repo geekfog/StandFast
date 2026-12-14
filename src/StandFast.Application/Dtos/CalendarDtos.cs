@@ -25,7 +25,9 @@ public sealed class HolidayEditDto
     public HolidayDuration Duration { get; set; } = HolidayDuration.FullDay;
 }
 
-public sealed record SprintDto(Guid Id, Guid StandupId, string Name, DateOnly StartDate, DateOnly EndDate, string? Note)
+/// <param name="Note">Markdown shown on the board for every date in the sprint.</param>
+/// <param name="LeaderPersonId">Who leads the standup during the sprint, or null when nobody is named.</param>
+public sealed record SprintDto(Guid Id, Guid StandupId, string Name, DateOnly StartDate, DateOnly EndDate, string? Note, Guid? LeaderPersonId)
 {
     public DateRange Dates => new(StartDate, EndDate);
 }
@@ -47,6 +49,8 @@ public sealed class SprintEditDto : IDateRangeEdit
     public DateOnly? EndDate { get; set; }
 
     public string? Note { get; set; }
+
+    public Guid? LeaderPersonId { get; set; }
 }
 
 public sealed record DayOffDto(Guid Id, Guid PersonId, DateOnly StartDate, DateOnly EndDate, string? Note);
@@ -67,8 +71,9 @@ public sealed class DayOffEditDto : IDateRangeEdit
 
 /// <summary>The sprint covering a board's date.</summary>
 /// <param name="DaysLeft">Working days from the board's date through the sprint's last day, both included, less holidays; a half-day holiday takes off half a day.</param>
-/// <param name="Note">The sprint's note, when there is one.</param>
-public sealed record SprintStatusDto(string Name, DateOnly StartDate, DateOnly EndDate, decimal DaysLeft, string? Note);
+/// <param name="Note">The sprint's note as markdown, when there is one.</param>
+/// <param name="LeaderPersonId">The sprint's leader, who leads a date by default and can be picked to lead whether or not they are on the leader roster.</param>
+public sealed record SprintStatusDto(string Name, DateOnly StartDate, DateOnly EndDate, decimal DaysLeft, string? Note, Guid? LeaderPersonId);
 
 /// <summary>How one person's days off bear on a board's date and the rest of its sprint.</summary>
 /// <param name="IsOffOnDate">True when the person is off on the board's date, which keeps them from being marked present.</param>
