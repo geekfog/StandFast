@@ -275,11 +275,11 @@ ContainerAppConsoleLogs_CL
 | ----- | ------ |
 | Build | `dotnet build StandFast.slnx` |
 | Test | `dotnet test StandFast.slnx`. The Azurite and SignalR emulator integration tests skip themselves when their emulator is not running. The pipeline runs the same build and tests on every pull request. |
-| Contributing | Branch `feature/*` from the release branch you are targeting and open a pull request into it. Every merge into a release branch deploys. Add a line for the change under that version in the Change Summary below. |
+| Contributing | Branch `feature/*` from the release branch you are targeting and open a pull request into it. A pull request merges only once the Azure Pipelines build and tests pass and the branch is up to date with the release branch. Every merge into a release branch deploys. Add a line for the change under that version in the Change Summary below. |
 | Browser libraries | [src/StandFast.Ui.ClientLibs](src/StandFast.Ui.ClientLibs) pins the browser libraries in its `package.json` and bundles them into `src/StandFast.Ui/wwwroot/lib`, which is committed, so building and deploying need no Node.js. After changing a version, run `npm install` and then `npm run build` in that folder, and commit the rebuilt files. |
-| Versions and branches | `VersionPrefix` in [Directory.Build.props](Directory.Build.props) is the only version. Each `release/MM.mm` branch is cut from the previous one, and the newest is the default branch. |
+| Versions and branches | `VersionPrefix` in [Directory.Build.props](Directory.Build.props) is the only version, as `MM.mm.pp`. Each `release/MM.mm` branch is cut from the previous one, starts its line by setting `VersionPrefix` to `MM.mm.00` by hand, and the newest is the default branch. The [Version bump](.github/workflows/version-bump.yml) workflow commits the next patch (`.pp`) to each pull request's branch, so pull after it runs before pushing again; it skips pull requests from forks. The About page shows `MM.mm`, plus `.pp` once it is above `00`. The Change Summary lists versions as `MM.mm` only. |
 | Taking updates | Each version arrives as a new `release/MM.mm` branch in this repository. In your copy, run `git fetch upstream`, then push the new branch with `git push origin upstream/release/MM.mm:refs/heads/release/MM.mm`, which deploys it. GitHub's Sync fork button only updates the branch you are on. |
-| Branch policy | Maintainer only; a copy can skip it. [GitHub rulesets](https://docs.github.com/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets) in [.github/rulesets](.github/rulesets) allow changes to release branches only by pull request and make every release branch but the newest read-only. The [Branch policy](.github/workflows/branch-policy.yml) workflow applies them and needs a repository secret `RULESET_ADMIN_TOKEN`: a fine-grained personal access token for this repository with **Administration: Read and write**. GitHub turns Actions off in a fork until the owner enables them. |
+| Branch policy | Maintainer only; a copy can skip it. [GitHub rulesets](https://docs.github.com/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets) in [.github/rulesets](.github/rulesets) allow changes to release branches only by pull request with a passing `StandFast` Azure Pipelines check, and make every release branch but the newest read-only. The [Branch policy](.github/workflows/branch-policy.yml) workflow applies them and needs a repository secret `RULESET_ADMIN_TOKEN`: a fine-grained personal access token for this repository with **Administration: Read and write**. GitHub turns Actions off in a fork until the owner enables them. |
 | Ownership | Maintained by Hans Dickel ([geekfog](https://github.com/geekfog)). |
 | Support | [GitHub Issues](https://github.com/geekfog/StandFast/issues). |
 | License | [GNU General Public License v3.0](LICENSE). |
@@ -344,7 +344,7 @@ Listed so a value found in a deployed app can be traced to what produced it. Non
 
 *Each entry is a specific version (release/\* branch), in descending order (newest version up top), with a plain bullet list summarizing each change without technical jargon.*
 
-### v01.09.00 — 2026-11-23
+### v01.09 — 2026-11-23
 
 - Turned the task list, beside your update on the board and on the Tasks page, into a grid whose columns can be resized, sorted by one or more columns, and filtered. A title or requester too long for its column now ends in an ellipsis at the column's edge instead of after 20 characters, with the full text on hover. Column widths, sorting, and filters reset each time the list loads.
 - Titled the board's leader and guest sections Leaders, can present and Guests, can present when the standup lets them present, instead of not presenting.
@@ -367,8 +367,10 @@ Listed so a value found in a deployed app can be traced to what produced it. Non
 - Added a sprint leader to each sprint, picked on the Sprints screen from anyone active on the standup's rosters. On the board, the sprint leader becomes the date's leader when first marked as here, unless someone already leads it, and can be picked whether or not they are on the Leader Roster.
 - Made the sprint note formatted text, written with the same toolbar as updates, and shown formatted on the Sprints screen and in the board's note hover.
 - Added a Bulk add button beside Advanced on the Sprints screen, which adds many sprints at once from comma-separated text with a sprint name, start date, end date, and optional sprint leader and note on each line.
+- Numbered each change merged into a release, so the About page shows a third number, such as 01.09.01, that goes up with every update.
+- Allowed a change into a release only after its build and tests pass on the latest copy of that release.
 
-### v01.08.00 — 2026-11-19
+### v01.08 — 2026-11-19
 
 - Added a task list beside your own update on the board, to the right of the parking lot, listing each task's state, priority from 1 to 100, title, and optional due date. Each task also records who requested it, defaulting to you, set in its edit dialog. Titles longer than 20 characters are cut short in the list, with the full title on hover. Open tasks are sorted by priority and then by latest due date. A button switches the list to only done tasks, most recently updated first, each dated by its last update under a Done column.
 - Let several tasks be added at once by typing one title per line when adding, each taking the same state, priority, due date, and requester.
@@ -379,7 +381,7 @@ Listed so a value found in a deployed app can be traced to what produced it. Non
 - Moved the board's Lock button to the right edge of the area above the standup and leader pickers, with the sprint kept at the left.
 - Kept every open board for the same standup and date in step, so taps, updates, leader picks, and locks made by one viewer appear for the others within moments, on any server. Text being typed in an open update is kept when someone else saves it.
 
-### v01.07.00 — 2026-11-12
+### v01.07 — 2026-11-12
 
 - Added a divider between the board's columns and the update panel on a wide window that can be dragged, or moved with the up and down arrow keys, to give the columns or the update panel more of the height. The size is remembered in your browser, and double-clicking the divider restores the default.
 - Kept the update panel's name, buttons, and saved time in place on a wide window, with the Current, Blockers, and Parking lot boxes filling the rest of the panel as it is resized and each scrolling its own text. Each box's toolbar keeps its full height however short the panel gets.
@@ -398,7 +400,7 @@ Listed so a value found in a deployed app can be traced to what produced it. Non
 - Removed the locked banner above the week strip, freeing its height for the board. Hovering Unlock shows when the date was locked.
 - Fixed Save and Cancel turning on in an update panel that was only clicked into, with nothing changed, when its saved text was formatted differently from how the formatted editor writes it.
 
-### v01.06.00 — 2026-10-26
+### v01.06 — 2026-10-26
 
 - Showed times on the board in your browser's time zone, or the standup's when your browser's is not available, with the time zone in use named after the date by its short name, such as CST or CDT, or its id when it has none, and its source shown on hover. Each person's offset is measured from that time zone. The meeting date still follows the standup's time zone.
 - Added an icon after each name on the board's roster marking the person as a presenter, leader, or guest, in the icon and color of the Present, Leaders, or Guests section a tap places them in, with the role named on hover.
@@ -430,7 +432,7 @@ Listed so a value found in a deployed app can be traced to what produced it. Non
 - Added optional Microsoft Clarity tracking. When an environment has a Clarity project id, every page loads Clarity's tag for that project; without one, nothing is loaded.
 - Added a server-side log line for every page a signed-in user opens, with the page, the user, and the visit it belongs to. Browser blockers cannot stop it, so it counts every user, and the README gives a Log Analytics query that summarizes it by user.
 
-### v01.05.00 — 2026-10-19
+### v01.05 — 2026-10-19
 
 - Added a Highlight button to the markdown toolbar, after Strikethrough. Highlighted text is saved as `==text==` and shows with a soft yellow background that reads in both light and dark mode. Typing `==text==` in the formatted text highlights it too.
 - Made the roster, present, and presented columns on the board scroll independently on a wide window, so scrolling a long roster leaves the other two columns where they are.
@@ -440,7 +442,7 @@ Listed so a value found in a deployed app can be traced to what produced it. Non
 - Made Save on the update panel delete the update when every box has been emptied. The panel goes back to Not saved yet, and the person's attendance on that date is kept.
 - Kept the update panel open on the same person when picking another date, showing their update for the new date. It closes when that person is not on the board for the new date, or when another standup is picked.
 
-### v01.04.00 — 2026-10-15
+### v01.04 — 2026-10-15
 
 - Made marking the first person present on a date also mark you, when your own starred card is still on the roster.
 - Made the Presenting Order vs Date chart pick out one person at a time. Hovering a line, dot, or name in the legend fades everyone else back and names the person in a popup, with the date and turn when over a dot. Clicking keeps that person highlighted until they or an empty part of the chart is clicked.
@@ -450,7 +452,7 @@ Listed so a value found in a deployed app can be traced to what produced it. Non
 - Made the update, blockers, parking lot, and notes boxes edit formatted text directly, as it reads once saved, so a long list item wraps under its own text instead of back to the edge of the box. The formatting buttons work on the formatted text, and task checkboxes can be checked off in it.
 - Replaced the Preview and Edit buttons with Markdown and Formatted, which switch the boxes between the formatted text and the markdown it is saved as.
 
-### v01.03.00 — 2026-10-02
+### v01.03 — 2026-10-02
 
 - Added indent and outdent buttons to the markdown toolbar for nesting bulleted, numbered, and task list items.
 - Made Enter on a list item start the next item, renumbering the numbered items that follow, and Enter on an empty item step it out a level or end the list.
@@ -476,14 +478,14 @@ Listed so a value found in a deployed app can be traced to what produced it. Non
 - Kept inactive people off the board's roster, while still showing them on any date they were present, a guest, or presented.
 - Reorganized the documentation so a newcomer can read what StandFast does, how to set it up and use it, and how to run it locally and deploy it, in that order, with every setting listed in one place, and steps for running your own copy.
 
-### v01.02.00 — 2026-10-01
+### v01.02 — 2026-10-01
 
 - Made release branches the only long-lived branches: each release is cut from the one before it, every merge into a release deploys it, and the newest release is the default branch.
 - Made the branch rules kept in the repository the complete set, so a rule removed from the repository is removed from GitHub too.
 - Added guests: anyone in People who is not on a standup's Presenter Roster can be recorded as attending without presenting. A Presenters / Guests toggle on the roster picks who it lists, and guests appear in their own list under Present, can be sent back to the roster, and can never be marked as presented.
 - Made the Leader dropdown offer only leaders who are attending that date, as a guest or a presenter marked present, and clear the pick when the leader is sent back to the roster.
 
-### v01.00.00 — 2026-09-15
+### v01.00 — 2026-09-15
 
 - Created the StandFast solution: a daily scrum board with people, standup definitions, and a date-based board.
 - Added the three-column board that opens on today, with the current week across the top and a separate picker for which standup you are running.
