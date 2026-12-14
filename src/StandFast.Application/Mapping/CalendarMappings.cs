@@ -24,10 +24,10 @@ public static class CalendarMappings
     public static IReadOnlyDictionary<DateOnly, HolidayDuration> ToDurationByDate(this IEnumerable<Holiday> holidays) =>
         holidays.DistinctBy(holiday => holiday.Date).ToDictionary(holiday => holiday.Date, holiday => holiday.Duration);
 
-    public static SprintDto ToDto(this Sprint sprint) => new(sprint.Id, sprint.StandupId, sprint.Name, sprint.StartDate, sprint.EndDate, sprint.Note);
+    public static SprintDto ToDto(this Sprint sprint) => new(sprint.Id, sprint.StandupId, sprint.Name, sprint.StartDate, sprint.EndDate, sprint.Note, sprint.LeaderPersonId);
 
     public static SprintEditDto ToEditDto(this SprintDto sprint) =>
-        new() { Id = sprint.Id, StandupId = sprint.StandupId, Name = sprint.Name, StartDate = sprint.StartDate, EndDate = sprint.EndDate, Note = sprint.Note };
+        new() { Id = sprint.Id, StandupId = sprint.StandupId, Name = sprint.Name, StartDate = sprint.StartDate, EndDate = sprint.EndDate, Note = sprint.Note, LeaderPersonId = sprint.LeaderPersonId };
 
     /// <summary>Called only after validation, which guarantees both dates are set.</summary>
     public static void ApplyTo(this SprintEditDto dto, Sprint sprint)
@@ -37,6 +37,15 @@ public static class CalendarMappings
         sprint.StartDate = dto.StartDate!.Value;
         sprint.EndDate = dto.EndDate!.Value;
         sprint.Note = OptionalText.Normalize(dto.Note);
+        sprint.LeaderPersonId = dto.LeaderPersonId;
+    }
+
+    /// <summary>The sprint an edit would save as <paramref name="id"/>, for checking a schedule before anything is stored. Called only after validation.</summary>
+    public static SprintDto ToDto(this SprintEditDto dto, Guid id)
+    {
+        DateRange dates = dto.ToDateRange();
+
+        return new SprintDto(id, dto.StandupId, dto.Name.Trim(), dates.Start, dates.End, OptionalText.Normalize(dto.Note), dto.LeaderPersonId);
     }
 
     public static DayOffDto ToDto(this PersonDayOff dayOff) => new(dayOff.Id, dayOff.PersonId, dayOff.StartDate, dayOff.EndDate, dayOff.Note);

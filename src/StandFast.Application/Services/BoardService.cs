@@ -223,8 +223,8 @@ public sealed class BoardService(
             return leaderId;
         }
 
-        // Limiting the pick back to the leader roster takes a leader from outside it with it.
-        bool clearsLeader = !anyAttendeeCanLead && leaderId is { } id && !await IsActiveLeaderAsync(standupId, id, cancellationToken);
+        // Limiting the pick back to the leader roster takes a leader from outside it with it, other than the sprint's leader.
+        bool clearsLeader = !anyAttendeeCanLead && leaderId is { } id && !await IsDesignatedLeaderAsync(standupId, meetingDate, id, cancellationToken);
         await SaveMeetingAsync(standupId, meetingDate, existing, meeting =>
         {
             meeting.AnyAttendeeCanLead = anyAttendeeCanLead;
@@ -287,11 +287,18 @@ public sealed class BoardService(
         await entries.UpsertAsync(entry, cancellationToken);
         audit.Record(AuditEvents.AttendanceChanged, AuditTargetType, EntryTargetId(standupId, personId, meetingDate), $"{attendee.Person.DisplayName}: {previous} to {next}.");
 
-        // Only someone attending can lead, so taking the leader back off the board clears the pick.
-        if (!attending && meeting?.LeaderPersonId == personId)
+        bool wasAttending = AttendanceTransitions.IsAttending(previous);
+        Guid? leaderId = meeting?.LeaderPersonId;
+        Guid? sprintLeaderId = attending && !wasAttending && leaderId is null ? await GetSprintLeaderAsync(standupId, meetingDate, cancellationToken) : null;
+        Guid? nextLeaderId = MeetingLeader.AfterAttendanceChange(leaderId, personId, wasAttending, attending, sprintLeaderId);
+        if (nextLeaderId != leaderId)
         {
-            await SaveMeetingAsync(standupId, meetingDate, meeting, changed => changed.LeaderPersonId = null, cancellationToken);
-            audit.Record(AuditEvents.LeaderChanged, MeetingAuditTargetType, MeetingTargetId(standupId, meetingDate), $"Leader cleared: {attendee.Person.DisplayName} is no longer attending.");
+            await SaveMeetingAsync(standupId, meetingDate, meeting, changed => changed.LeaderPersonId = nextLeaderId, cancellationToken);
+            audit.Record(
+                AuditEvents.LeaderChanged,
+                MeetingAuditTargetType,
+                MeetingTargetId(standupId, meetingDate),
+                nextLeaderId is null ? $"Leader cleared: {attendee.Person.DisplayName} is no longer attending." : $"{attendee.Person.DisplayName} is leading, as the sprint's leader.");
         }
 
         changes.Publish(standupId, meetingDate);
@@ -347,12 +354,12 @@ public sealed class BoardService(
     }
 
     /// <summary>
-    /// The person behind a leader pick, or null when they are not on the standup's leader roster while <paramref name="anyAttendeeCanLead"/> is off, are not
-    /// attending this date, or their person record has gone.
+    /// The person behind a leader pick, or null when they are neither on the standup's leader roster nor the sprint's leader while <paramref name="anyAttendeeCanLead"/>
+    /// is off, are not attending this date, or their person record has gone.
     /// </summary>
     private async Task<Person?> ResolveLeaderAsync(Guid standupId, DateOnly meetingDate, Guid personId, bool anyAttendeeCanLead, CancellationToken cancellationToken)
     {
-        if ((!anyAttendeeCanLead && !await IsActiveLeaderAsync(standupId, personId, cancellationToken))
+        if ((!anyAttendeeCanLead && !await IsDesignatedLeaderAsync(standupId, meetingDate, personId, cancellationToken))
             || await ResolveAttendeeAsync(standupId, personId, cancellationToken) is not { } attendee)
         {
             return null;
@@ -364,8 +371,13 @@ public sealed class BoardService(
         return AttendanceTransitions.IsAttending(state) ? attendee.Person : null;
     }
 
-    private async Task<bool> IsActiveLeaderAsync(Guid standupId, Guid personId, CancellationToken cancellationToken) =>
-        await FindActiveMemberAsync(standupId, personId, RosterRole.Leader, cancellationToken) is not null;
+    /// <summary>True when the person can lead the date without the pick being opened to anyone attending: they are on the leader roster, or lead the date's sprint.</summary>
+    private async Task<bool> IsDesignatedLeaderAsync(Guid standupId, DateOnly meetingDate, Guid personId, CancellationToken cancellationToken) =>
+        await FindActiveMemberAsync(standupId, personId, RosterRole.Leader, cancellationToken) is not null
+        || await GetSprintLeaderAsync(standupId, meetingDate, cancellationToken) == personId;
+
+    private async Task<Guid?> GetSprintLeaderAsync(Guid standupId, DateOnly meetingDate, CancellationToken cancellationToken) =>
+        BoardAvailability.Covering(await standups.GetSprintsAsync(standupId, cancellationToken), meetingDate)?.LeaderPersonId;
 
     private async Task<StandupMember?> FindActiveMemberAsync(Guid standupId, Guid personId, RosterRole role, CancellationToken cancellationToken) =>
         (await standups.GetMembersAsync(standupId, role, cancellationToken)).FirstOrDefault(candidate => candidate.PersonId == personId && candidate.IsActive);

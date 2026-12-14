@@ -590,6 +590,23 @@
     min-height: 2.5rem;
 }
 
+/* The board's sprint note is markdown, so its hover card reads like the rendered text elsewhere rather than a one-line tooltip. */
+.mud-tooltip.standfast-sprint-note {
+    background-color: var(--mud-palette-surface);
+    border: 1px solid var(--mud-palette-lines-default);
+    box-shadow: var(--mud-elevation-4);
+    color: var(--mud-palette-text-primary);
+    font-size: var(--mud-typography-body2-size);
+    max-width: min(32rem, 90vw);
+    padding: 0.5rem 0.75rem;
+    text-align: start;
+}
+
+/* The bulk-add text lines its columns up, so a misplaced comma is easy to spot. */
+.standfast-csv-input textarea {
+    font-family: ui-monospace, Consolas, monospace;
+}
+
 /* Keeps its full height when a short update panel squeezes the editor, so only the text below it shrinks and scrolls. */
 .standfast-markdown-toolbar {
     background-color: var(--mud-palette-background-gray);

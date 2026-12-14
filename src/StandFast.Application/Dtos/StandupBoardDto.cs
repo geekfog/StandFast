@@ -43,8 +43,8 @@ public sealed record StandupBoardDto(
     public bool Presents(AttendeeKind kind) => PresentingKinds.Contains(kind);
 
     /// <summary>
-    /// Who the leader picker offers: the leader roster members attending this date, then, where <see cref="AnyAttendeeCanLead"/> is on, everyone else
-    /// attending. Whoever is already recorded as leading stays in the list, so a date recorded before leaders had to attend still shows its leader.
+    /// Who the leader picker offers: the leader roster members attending this date, then the sprint's leader when attending, and, where <see cref="AnyAttendeeCanLead"/>
+    /// is on, everyone else attending. Whoever is already recorded as leading stays in the list, so a date recorded before leaders had to attend still shows its leader.
     /// </summary>
     public IReadOnlyList<StandupMemberDto> LeaderCandidates =>
     [
@@ -52,7 +52,8 @@ public sealed record StandupBoardDto(
             || Participants.Any(participant => participant.PersonId == leader.PersonId && AttendanceTransitions.IsAttending(participant.State))),
         .. Participants
             .Where(participant => Leaders.All(leader => leader.PersonId != participant.PersonId)
-                && (participant.PersonId == LeaderPersonId || (AnyAttendeeCanLead && AttendanceTransitions.IsAttending(participant.State))))
+                && (participant.PersonId == LeaderPersonId
+                    || ((AnyAttendeeCanLead || participant.PersonId == Sprint?.LeaderPersonId) && AttendanceTransitions.IsAttending(participant.State))))
             .Select(participant => new StandupMemberDto(StandupId, participant.PersonId, participant.DisplayName, participant.Email, participant.DisplayOrder, IsActive: true)),
     ];
 
@@ -60,12 +61,17 @@ public sealed record StandupBoardDto(
     public int? PriorTurnFor(Guid personId) => PriorPresentationOrder.TryGetValue(personId, out int order) ? order : null;
 
     /// <summary>
-    /// The board with one participant replaced after a change to them, rather than refetched. A leader who stops attending stops leading, which is what
-    /// the board service records alongside the same change.
+    /// The board with one participant replaced after a change to them, rather than refetched. The leader follows <see cref="MeetingLeader.AfterAttendanceChange"/>,
+    /// which is what the board service records alongside the same change.
     /// </summary>
     public StandupBoardDto WithParticipant(BoardParticipantDto updated) => this with
     {
         Participants = [.. Participants.Select(participant => participant.PersonId == updated.PersonId ? updated : participant)],
-        LeaderPersonId = LeaderPersonId == updated.PersonId && !AttendanceTransitions.IsAttending(updated.State) ? null : LeaderPersonId,
+        LeaderPersonId = MeetingLeader.AfterAttendanceChange(
+            LeaderPersonId,
+            updated.PersonId,
+            Participants.FirstOrDefault(participant => participant.PersonId == updated.PersonId) is { } previous && AttendanceTransitions.IsAttending(previous.State),
+            AttendanceTransitions.IsAttending(updated.State),
+            Sprint?.LeaderPersonId),
     };
 }

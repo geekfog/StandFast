@@ -54,5 +54,5 @@ public sealed class SprintScheduleTests
         Assert.Null(SprintSchedule.FirstOverlap(after, new HashSet<Guid>([overlapping[2].Id])));
     }
 
-    private static SprintDto Sprint(string name, int startOffset) => new(Guid.CreateVersion7(), StandupId, name, Monday.AddDays(startOffset), Monday.AddDays(startOffset + 11), null);
+    private static SprintDto Sprint(string name, int startOffset) => new(Guid.CreateVersion7(), StandupId, name, Monday.AddDays(startOffset), Monday.AddDays(startOffset + 11), null, null);
 }

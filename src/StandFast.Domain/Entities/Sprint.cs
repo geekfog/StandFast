@@ -15,7 +15,11 @@ public sealed class Sprint
 
     public DateOnly EndDate { get; set; }
 
+    /// <summary>Markdown shown on the board for every date in the sprint.</summary>
     public string? Note { get; set; }
+
+    /// <summary>Who leads the standup during the sprint, or null when nobody is named. They are recorded as leading a date when they are first marked as here, unless someone already leads it.</summary>
+    public Guid? LeaderPersonId { get; set; }
 
     public DateTimeOffset CreatedUtc { get; set; }
 

@@ -22,6 +22,8 @@ public sealed class SprintTableEntity : ITableEntity
 
     public string? Note { get; set; }
 
+    public Guid? LeaderPersonId { get; set; }
+
     public DateTimeOffset CreatedUtc { get; set; }
 
     public DateTimeOffset? ModifiedUtc { get; set; }
