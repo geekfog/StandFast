@@ -1,0 +1,42 @@
+# Commits the next patch version to a pull request's branch, so the merge into a release branch carries it and the deployed About page shows it.
+# The Azure Pipelines check then builds the bumped commit, and that check is required before merging.
+#
+# A pull request from a fork is skipped: GitHub gives its workflow a read-only token, which cannot push to the contributor's branch.
+name: Version bump
+
+on:
+  pull_request:
+    branches: ['release/**']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: version-bump-${{ github.head_ref }}
+  cancel-in-progress: true
+
+jobs:
+  bump:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-26.04 # ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+
+      - name: Set the next patch version
+        shell: pwsh
+        run: |
+          git fetch --depth 1 origin '${{ github.base_ref }}'
+          ./.github/scripts/Update-PatchVersion.ps1 -p_TargetBranch '${{ github.base_ref }}'
+
+      - name: Commit and push
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (-not (git status --porcelain)) { Write-Host 'Version already set; nothing to commit.'; exit 0 }
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898237+github-actions[bot]@users.noreply.github.com'
+          git commit --all --message 'The version advances to the next patch for this release.'
+          git push
