@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Options;
 using MudBlazor;
 using StandFast.Application.Abstractions;
@@ -44,6 +45,14 @@ public partial class Board : IDisposable
     private readonly Dictionary<AttendanceState, AttendeeKind?> kindViews = new() { [AttendanceState.Roster] = null, [AttendanceState.Presented] = null };
 
     private AttendeeKind? RosterView => kindViews[AttendanceState.Roster];
+
+    /// <summary>What is typed in the roster's search box. The roster lists only people whose name contains every word of it.</summary>
+    private string? rosterSearch;
+    private MudTextField<string>? rosterSearchField;
+
+    private const string RosterSearchPlaceholder = "Type a name, then Enter to mark them here";
+
+    private string[] RosterSearchTerms => rosterSearch?.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
 
     /// <summary>The roster filter's options: everyone, then each kind of attendee.</summary>
     private static readonly IReadOnlyList<AttendeeKind?> RosterViews = [null, .. AttendeeKindExtensions.InDisplayOrder.Cast<AttendeeKind?>()];
@@ -271,13 +280,37 @@ public partial class Board : IDisposable
             return [];
         }
 
-        IReadOnlyList<BoardParticipantDto> ordered = board.Participants.Where(participant => participant.State == state && InKindView(state, participant)).InColumnOrder(state);
+        IReadOnlyList<BoardParticipantDto> ordered = board.Participants
+            .Where(participant => participant.State == state && InKindView(state, participant) && (state != AttendanceState.Roster || MatchesRosterSearch(participant)))
+            .InColumnOrder(state);
         return organizationSettings.ListsSelfFirst(state) ? [.. ordered.OrderByDescending(participant => Preferences.IsSelf(participant.Email))] : ordered;
     }
 
     /// <summary>A section's heading, telling whether the kind of attendee it holds can present at the selected standup.</summary>
     private string ColumnTitle(AttendanceState state) =>
         StandFastTheme.ColumnTitle(state, AttendeeKindExtensions.InDisplayOrder.Any(kind => AttendanceTransitions.Attending(kind) == state && board?.Presents(kind) == true));
+
+    private bool MatchesRosterSearch(BoardParticipantDto participant) =>
+        RosterSearchTerms.All(term => participant.DisplayName.Contains(term, StringComparison.CurrentCultureIgnoreCase));
+
+    /// <summary>Enter marks the only person the search leaves on the roster here, as a tap on their card would, then clears the search for the next name. Escape clears it.</summary>
+    private async Task OnRosterSearchKeyDownAsync(KeyboardEventArgs args)
+    {
+        if (rosterSearchField is null)
+        {
+            return;
+        }
+
+        if (args.Key == "Enter" && !IsLocked && RosterSearchTerms.Length > 0 && ParticipantsIn(AttendanceState.Roster) is [var match])
+        {
+            await AdvanceAsync(match.PersonId);
+            await rosterSearchField.ClearAsync();
+        }
+        else if (args.Key == "Escape")
+        {
+            await rosterSearchField.ClearAsync();
+        }
+    }
 
     private bool InKindView(AttendanceState state, BoardParticipantDto participant) => kindViews.GetValueOrDefault(state) is not { } kind || participant.Kind == kind;
 
@@ -290,6 +323,7 @@ public partial class Board : IDisposable
         AttendanceState.Presented => "Tap a name again once they have given their update.",
         AttendanceState.Leader => EmptyNonPresenterText(AttendeeKind.Leader),
         AttendanceState.Guest => EmptyNonPresenterText(AttendeeKind.Guest),
+        _ when RosterSearchTerms.Length > 0 => $"Nobody on {RosterViewName} matches \"{rosterSearch?.Trim()}\".",
         _ when board?.Participants.Any(participant => InKindView(AttendanceState.Roster, participant)) != true => $"Nobody is on {RosterViewName} for this standup.",
         _ => "Everyone has been marked here.",
     };
@@ -453,7 +487,7 @@ public partial class Board : IDisposable
     /// <summary>The reader's own card while it is still on the roster, or null when they are not on this board or are already marked here.</summary>
     private BoardParticipantDto? SelfOnRoster => SelfOnBoard is { State: AttendanceState.Roster } self ? self : null;
 
-    /// <summary>Labels the header's Update button, which opens or closes the reader's own update the same way the notes icon on their card does.</summary>
+    /// <summary>Labels the header's Updates button, which opens or closes the reader's own update the same way the notes icon on their card does.</summary>
     private string SelfUpdateActionDescription => SelfOnBoard is not { } self ? string.Empty
         : self.PersonId == selectedPersonId ? "Close your update"
         : self.HasUpdate ? "Open your recorded update" : "Open your update";
