@@ -43,7 +43,7 @@
                                            StartIcon="@StandFastTheme.UpdateIcon"
                                            OnClick="@(() => SelectParticipantAsync(self.PersonId))"
                                            aria-label="@SelfUpdateActionDescription">
-                                    Update
+                                    Updates
                                 </MudButton>
                             </MudTooltip>
                         }
@@ -163,6 +163,14 @@
                                     }
                                     <MudChip T="string" Size="Size.Small" Class="standfast-column-count">@ParticipantsIn(state).Count</MudChip>
                                 </div>
+
+                                @if (state == AttendanceState.Roster)
+                                {
+                                    @* Typing narrows the roster by name, and Enter marks the one person left here and clears the box for the next name. *@
+                                    <MudTextField @ref="rosterSearchField" T="string" @bind-Value="rosterSearch" Immediate="true" OnKeyDown="OnRosterSearchKeyDownAsync"
+                                                  Placeholder="@RosterSearchPlaceholder" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true"
+                                                  Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Class="mt-0 mb-2" aria-label="@RosterSearchPlaceholder" />
+                                }
 
                                 @foreach (BoardParticipantDto participant in ParticipantsIn(state))
                                 {
