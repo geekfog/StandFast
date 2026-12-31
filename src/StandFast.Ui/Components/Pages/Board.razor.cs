@@ -50,6 +50,9 @@ public partial class Board : IDisposable
     private string? rosterSearch;
     private MudTextField<string>? rosterSearchField;
 
+    /// <summary>Lets one advance save at a time, in the order they were asked for.</summary>
+    private readonly SemaphoreSlim advanceGate = new(1, 1);
+
     private const string RosterSearchPlaceholder = "Type a name, then Enter to mark them here";
 
     private string[] RosterSearchTerms => rosterSearch?.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
@@ -293,7 +296,7 @@ public partial class Board : IDisposable
     private bool MatchesRosterSearch(BoardParticipantDto participant) =>
         RosterSearchTerms.All(term => participant.DisplayName.Contains(term, StringComparison.CurrentCultureIgnoreCase));
 
-    /// <summary>Enter marks the only person the search leaves on the roster here, as a tap on their card would, then clears the search for the next name. Escape clears it.</summary>
+    /// <summary>Enter marks the only person the search leaves on the roster here, as a tap on their card would. The search clears before the save, so the next name can be typed meanwhile. Escape clears it.</summary>
     private async Task OnRosterSearchKeyDownAsync(KeyboardEventArgs args)
     {
         if (rosterSearchField is null)
@@ -303,8 +306,8 @@ public partial class Board : IDisposable
 
         if (args.Key == "Enter" && !IsLocked && RosterSearchTerms.Length > 0 && ParticipantsIn(AttendanceState.Roster) is [var match])
         {
-            await AdvanceAsync(match.PersonId);
             await rosterSearchField.ClearAsync();
+            await AdvanceInTurnAsync(match.PersonId, onlyFromRoster: true);
         }
         else if (args.Key == "Escape")
         {
@@ -463,8 +466,33 @@ public partial class Board : IDisposable
 
     private void CloseUpdate() => selectedPersonId = null;
 
+    private Task AdvanceAsync(Guid personId) => AdvanceInTurnAsync(personId, onlyFromRoster: false);
+
+    /// <summary>
+    /// Advances one person once any earlier advance has saved, so each sees the attendance the last one left. Dropped if the board has moved to another standup or date
+    /// meanwhile, or, with <paramref name="onlyFromRoster"/>, if the person has already left the roster.
+    /// </summary>
+    private async Task AdvanceInTurnAsync(Guid personId, bool onlyFromRoster)
+    {
+        (Guid StandupId, DateOnly Date) requestedOn = (SelectedStandupId, SelectedDate);
+        await advanceGate.WaitAsync();
+
+        try
+        {
+            if (requestedOn == (SelectedStandupId, SelectedDate)
+                && (!onlyFromRoster || board?.Participants.Any(participant => participant.PersonId == personId && participant.State == AttendanceState.Roster) == true))
+            {
+                await AdvanceWithSelfAsync(personId);
+            }
+        }
+        finally
+        {
+            advanceGate.Release();
+        }
+    }
+
     /// <summary>Advances one person. The first person marked here on a date brings the reader along from the roster too, since whoever is running the board is at the meeting.</summary>
-    private async Task AdvanceAsync(Guid personId)
+    private async Task AdvanceWithSelfAsync(Guid personId)
     {
         bool wasAnyoneAttending = IsAnyoneAttending;
 

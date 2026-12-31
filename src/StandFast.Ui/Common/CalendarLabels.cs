@@ -104,6 +104,10 @@ public static class CalendarLabels
     public static string Range(DateOnly start, DateOnly end) =>
         start == end ? start.ToString(UiFormats.ShortDate) : $"{start.ToString(UiFormats.ShortDate)} – {end.ToString(UiFormats.ShortDate)}";
 
+    /// <summary>The board header's label, and its hover text, on a date outside every sprint.</summary>
+    public const string NoSprint = "No sprint covers this date";
+    public const string NoSprintDescription = "Without a sprint there is no sprint leader, so nobody is picked as leader automatically. Sprints are set up from the Standups screen.";
+
     /// <summary>The board header's sprint label: the sprint's name with the working days left in it.</summary>
     public static string SprintCaption(SprintStatusDto sprint) => $"{sprint.Name} ({sprint.DaysLeft.ToDayCount()} left)";
 
