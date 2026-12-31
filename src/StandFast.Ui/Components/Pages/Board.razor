@@ -31,6 +31,12 @@
                         }
                     </div>
                 }
+                else if (board is not null)
+                {
+                    <MudTooltip Text="@CalendarLabels.NoSprintDescription" RootClass="d-flex">
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning" Icon="@CalendarLabels.SprintIcon" Class="ma-0">@CalendarLabels.NoSprint</MudChip>
+                    </MudTooltip>
+                }
                 @if (board is not null)
                 {
                     <div class="d-flex align-center gap-2 ms-auto">
@@ -174,7 +180,9 @@
 
                                 @foreach (BoardParticipantDto participant in ParticipantsIn(state))
                                 {
-                                    <ParticipantCard Participant="@participant"
+                                    @* Keyed by person, so a second click landing as the list shifts cannot act on whoever moves into the clicked card's place. *@
+                                    <ParticipantCard @key="participant.PersonId"
+                                                     Participant="@participant"
                                                      TimeZone="@DisplayTimeZone"
                                                      TimeZoneLabel="@DisplayTimeZoneLabel"
                                                      MeetingStart="@MeetingStart"
